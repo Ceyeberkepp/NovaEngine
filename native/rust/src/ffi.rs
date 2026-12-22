@@ -72,7 +72,7 @@ pub extern "C" fn nova_severity_route_ai(severity: c_double, confidence: c_doubl
 /// Engine version string (static, do not free).
 #[no_mangle]
 pub extern "C" fn nova_engine_version() -> *const c_char {
-    b"0.2.0\0".as_ptr() as *const c_char
+    b"0.2.1\0".as_ptr() as *const c_char
 }
 
 #[cfg(test)]

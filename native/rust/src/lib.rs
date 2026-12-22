@@ -25,4 +25,4 @@ pub use cache::{CacheStats, NovaCache};
 pub use security::{redact_secrets, timing_safe_equal, RateLimiter};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.2.0";
+pub const NOVA_ENGINE_VERSION: &str = "0.2.1";

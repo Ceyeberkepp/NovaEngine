@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the Nova Engine version this module mirrors.
-const Version = "0.2.0"
+const Version = "0.2.1"
 
 // ---------- BaselineAnomaly (mirrors src/smart.ts) ----------
 
@@ -204,11 +204,11 @@ type bucket struct {
 // RateLimiter is a token-bucket limiter per key, strictly bounded at
 // maxKeys (idle buckets pruned first, then least-recently-updated evicted).
 type RateLimiter struct {
-	mu               sync.Mutex
-	buckets          map[string]*bucket
-	capacity         float64
-	refillPerSecond  float64
-	maxKeys          int
+	mu              sync.Mutex
+	buckets         map[string]*bucket
+	capacity        float64
+	refillPerSecond float64
+	maxKeys         int
 }
 
 func NewRateLimiter(capacity, refillPerSecond float64) *RateLimiter {
@@ -229,6 +229,9 @@ func (rl *RateLimiter) Allow(key string) bool {
 
 // AllowAt is the deterministic-clock variant.
 func (rl *RateLimiter) AllowAt(key string, cost float64, nowMs int64) bool {
+	if math.IsNaN(cost) || math.IsInf(cost, 0) || cost <= 0 || math.IsNaN(rl.capacity) || math.IsInf(rl.capacity, 0) || rl.capacity <= 0 || math.IsNaN(rl.refillPerSecond) || math.IsInf(rl.refillPerSecond, 0) || rl.refillPerSecond < 0 {
+		return false
+	}
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	b, ok := rl.buckets[key]

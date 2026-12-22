@@ -47,6 +47,11 @@ static int run_tests(void) {
     CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 0) == 1);
     CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 0) == 0);
     CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 1000) == 1);
+    /* Invalid cost must deny and never mint tokens past capacity */
+    nova_token_bucket nb = {0, 0, 0};
+    CHECK(nova_token_bucket_allow(&nb, 1, 0, -100, 0) == 0);
+    CHECK(nova_token_bucket_allow(&nb, 1, 0, 1, 0) == 1);
+    CHECK(nova_token_bucket_allow(&nb, 1, 0, 1, 0) == 0);
 
     /* Constant-time compare + severity rule */
     CHECK(nova_timing_safe_equal((const unsigned char *)"abc", (const unsigned char *)"abc", 3) == 1);
@@ -55,7 +60,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.2.0") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.2.1") == 0);
 
     /* Redaction mirrors TS */
     check_redact("Authorization: Bearer abc.def-123", "Authorization=[REDACTED]");

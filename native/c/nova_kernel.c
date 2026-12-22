@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.2.0"; }
+const char *nova_kernel_version(void) { return "0.2.1"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -29,6 +29,8 @@ int nova_ewma_observe(nova_ewma *s, double value, double alpha,
 int nova_token_bucket_allow(nova_token_bucket *b, double capacity,
                             double refill_per_second, double cost, int64_t now_ms) {
     if (!b) return -1;
+    if (!isfinite(capacity) || capacity <= 0.0 || !isfinite(refill_per_second) ||
+        refill_per_second < 0.0 || !isfinite(cost) || cost <= 0.0) return 0;
     if (!b->initialized) {
         b->tokens = capacity;
         b->updated_at_ms = now_ms;
@@ -40,6 +42,7 @@ int nova_token_bucket_allow(nova_token_bucket *b, double capacity,
         if (b->tokens > capacity) b->tokens = capacity;
         b->updated_at_ms = now_ms;
     }
+    if (b->tokens > capacity) b->tokens = capacity;
     if (b->tokens >= cost) {
         b->tokens -= cost;
         return 1;

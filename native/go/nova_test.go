@@ -67,6 +67,16 @@ func TestRateLimiter(t *testing.T) {
 	}
 }
 
+func TestRateLimiterInvalidCost(t *testing.T) {
+	rl := NewRateLimiter(1, 0)
+	if rl.AllowAt("k", -100, 0) || rl.AllowAt("k", math.NaN(), 0) {
+		t.Fatal("invalid cost must deny")
+	}
+	if !rl.AllowAt("k", 1, 0) || rl.AllowAt("k", 1, 0) {
+		t.Fatal("negative cost minted tokens")
+	}
+}
+
 func TestCache(t *testing.T) {
 	c := NewNovaCache[int64](2, 60_000)
 	c.Set("a", 1, 0, nil, 0)
