@@ -4,7 +4,7 @@ import { BoundedPipeline, QueueFullError, NovaCache, NovaScheduler, parseCron, n
   withRetry, CircuitBreaker, CircuitOpenError, MetricsRegistry,
   BaselineAnomaly, DispositionLearner, SeverityRouter, NOVA_ENGINE_VERSION } from "../dist/index.js";
 
-test("version exported", () => assert.equal(NOVA_ENGINE_VERSION, "0.2.1"));
+test("version exported", () => assert.equal(NOVA_ENGINE_VERSION, "0.2.2"));
 
 test("pipeline respects concurrency and completes all", async () => {
   let running = 0, peak = 0, done = 0;
@@ -27,7 +27,7 @@ test("pipeline reject backpressure throws QueueFullError", async () => {
 
 test("pipeline wait backpressure eventually runs", async () => {
   let done = 0;
-  const p = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 1, backpressure: "wait",
+  const p = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 1, maxWaiters: 10, backpressure: "wait",
     handler: async () => { await new Promise(r => setTimeout(r, 5)); done++; } });
   await Promise.all([p.submit(1), p.submit(2), p.submit(3), p.submit(4)]);
   assert.equal(done, 4);
@@ -35,7 +35,7 @@ test("pipeline wait backpressure eventually runs", async () => {
 
 test("pipeline wait policy never exceeds capacity under submit flood", async () => {
   const releases = [];
-  const p = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 2, backpressure: "wait",
+  const p = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 2, maxWaiters: 20, backpressure: "wait",
     handler: () => new Promise(r => releases.push(r)) });
   const jobs = Array.from({ length: 20 }, (_, i) => p.submit(i));
   await new Promise(r => setTimeout(r, 10));
@@ -46,6 +46,46 @@ test("pipeline wait policy never exceeds capacity under submit flood", async () 
   await Promise.all(jobs);
   assert.equal(p.snapshot().completed, 20);
   assert.ok(p.snapshot().peakQueued <= 2);
+});
+
+test("pipeline wait policy bounds parked waiters at maxWaiters (QueueFullError beyond)", async () => {
+  const releases = [];
+  const p = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 1, maxWaiters: 2, backpressure: "wait",
+    handler: () => new Promise(r => releases.push(r)) });
+  const running = p.submit(1);            // running
+  const queued = p.submit(2);             // queued (capacity 1)
+  const w1 = p.submit(3), w2 = p.submit(4); // parked waiters (maxWaiters 2)
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(p.snapshot().waiting, 2);
+  assert.equal(p.snapshot().peakWaiting, 2);
+  // A submit flood cannot park unboundedly: excess rejects, waiting stays 2.
+  await assert.rejects(p.submit(5), QueueFullError);
+  await assert.rejects(p.submit(6), err => err instanceof QueueFullError && err.maxWaiters === 2);
+  assert.equal(p.snapshot().waiting, 2);
+  assert.equal(p.snapshot().rejected, 2);
+  while (releases.length) { releases.shift()(); await new Promise(r => setTimeout(r, 5)); }
+  await Promise.all([running, queued, w1, w2]);
+  assert.equal(p.snapshot().completed, 4);
+  assert.equal(p.snapshot().waiting, 0);
+  await p.close();
+});
+
+test("pipeline maxWaiters defaults to capacity; 0 never waits", async () => {
+  const releases = [];
+  const p = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 2, backpressure: "wait",
+    handler: () => new Promise(r => releases.push(r)) });
+  const jobs = [p.submit(1), p.submit(2), p.submit(3), p.submit(4), p.submit(5)]; // 1 running + 2 queued + 2 waiting
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(p.snapshot().waiting, 2); // default maxWaiters = capacity = 2
+  await assert.rejects(p.submit(6), QueueFullError);
+  while (releases.length) { releases.shift()(); await new Promise(r => setTimeout(r, 5)); }
+  await Promise.all(jobs); await p.close();
+
+  const p0 = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 1, maxWaiters: 0, backpressure: "wait",
+    handler: () => new Promise(r => setTimeout(r, 20)) });
+  const a = p0.submit(1), b = p0.submit(2);
+  await assert.rejects(p0.submit(3), QueueFullError); // would have to wait -> rejected
+  await Promise.all([a, b]); await p0.close();
 });
 
 test("pipeline handler error rejects submit and counts failure", async () => {
@@ -170,6 +210,40 @@ test("rate limiter strictly bounded under fresh-key flood", () => {
   const rl = new RateLimiter({ capacity: 1, refillPerSecond: 1, maxKeys: 4 });
   for (let i = 0; i < 1000; i++) { rl.allow(`key${i}`); assert.ok(rl.size <= 4, `size ${rl.size} > maxKeys 4`); }
   assert.equal(rl.size, 4);
+});
+
+test("rate limiter eviction never resets quota: new keys fail-closed when full", () => {
+  // refill 0: spent buckets never refill, so none is ever evictable.
+  const rl = new RateLimiter({ capacity: 1, refillPerSecond: 0, maxKeys: 2 });
+  assert.equal(rl.allow("victim"), true);  // victim spends its only token
+  assert.equal(rl.allow("victim"), false); // victim exhausted
+  assert.equal(rl.allow("other"), true);   // map now full (2/2), both depleted
+  // Fresh-key flood: every new key denied, map stays bounded, and crucially
+  // the victim's bucket is NOT evicted/reset by the flood.
+  for (let i = 0; i < 100; i++) assert.equal(rl.allow(`flood${i}`), false);
+  assert.equal(rl.size, 2);
+  assert.equal(rl.allow("victim"), false); // quota not reset
+  assert.equal(rl.allow("other"), false);
+});
+
+test("rate limiter evicts only fully-refilled buckets", async () => {
+  // A full (unspent) bucket may be evicted: recreating it gains nothing.
+  const rl = new RateLimiter({ capacity: 1, refillPerSecond: 0, maxKeys: 2 });
+  assert.equal(rl.allow("full", 2), false); // cost > capacity: denied, bucket stays full
+  assert.equal(rl.allow("victim"), true);   // victim spends; map full
+  assert.equal(rl.allow("new"), true);      // evicts the full bucket, admitted
+  assert.equal(rl.size, 2);
+  assert.equal(rl.allow("victim"), false);  // victim quota untouched
+
+  // A spent bucket becomes evictable only once it has fully refilled.
+  const rl2 = new RateLimiter({ capacity: 1, refillPerSecond: 100, maxKeys: 1 }); // refills in 10ms
+  assert.equal(rl2.allow("victim"), true);
+  assert.equal(rl2.allow("new"), false);    // victim not yet refilled: fail-closed
+  assert.equal(rl2.allow("victim"), false); // and not reset
+  await new Promise(r => setTimeout(r, 30)); // victim fully refills
+  assert.equal(rl2.allow("new"), true);     // now evictable, new key admitted
+  assert.equal(rl2.size, 1);
+  assert.equal(rl2.allow("victim"), false); // new bucket depleted: victim fail-closed
 });
 
 test("rate limiter invalid cost never mints tokens", () => {

@@ -67,6 +67,51 @@ func TestRateLimiter(t *testing.T) {
 	}
 }
 
+func TestRateLimiterEvictionNeverResetsQuota(t *testing.T) {
+	// refill 0: spent buckets never refill, so none is ever evictable.
+	rl := NewRateLimiterWithMaxKeys(1, 0, 2)
+	if !rl.AllowAt("victim", 1, 0) || rl.AllowAt("victim", 1, 0) {
+		t.Fatal("victim burst/deny")
+	}
+	if !rl.AllowAt("other", 1, 0) { // map full, both depleted
+		t.Fatal("other should allow")
+	}
+	for i := 0; i < 100; i++ {
+		if rl.AllowAt(fmt.Sprintf("flood%d", i), 1, 0) {
+			t.Fatal("new key must fail closed when full of depleted buckets")
+		}
+	}
+	if rl.Size() != 2 || rl.AllowAt("victim", 1, 0) || rl.AllowAt("other", 1, 0) {
+		t.Fatal("victim quota must not reset under fresh-key flood")
+	}
+}
+
+func TestRateLimiterEvictsOnlyFullyRefilled(t *testing.T) {
+	rl := NewRateLimiterWithMaxKeys(1, 0, 2)
+	if rl.AllowAt("full", 2, 0) { // cost > capacity: bucket stays full
+		t.Fatal("over-capacity cost must deny")
+	}
+	if !rl.AllowAt("victim", 1, 0) || !rl.AllowAt("new", 1, 0) {
+		t.Fatal("full bucket should be evictable for a new key")
+	}
+	if rl.Size() != 2 || rl.AllowAt("victim", 1, 0) {
+		t.Fatal("victim quota untouched")
+	}
+	rl2 := NewRateLimiterWithMaxKeys(1, 1, 1) // refills in 1000ms
+	if !rl2.AllowAt("victim", 1, 0) {
+		t.Fatal("victim burst")
+	}
+	if rl2.AllowAt("new", 1, 0) || rl2.AllowAt("victim", 1, 0) || rl2.AllowAt("new", 1, 999) {
+		t.Fatal("not-yet-refilled bucket must not be evicted/reset")
+	}
+	if !rl2.AllowAt("new", 1, 1000) { // fully refilled: evictable
+		t.Fatal("fully-refilled bucket should be evictable")
+	}
+	if rl2.Size() != 1 || rl2.AllowAt("victim", 1, 1000) {
+		t.Fatal("new bucket depleted: victim fail-closed")
+	}
+}
+
 func TestRateLimiterInvalidCost(t *testing.T) {
 	rl := NewRateLimiter(1, 0)
 	if rl.AllowAt("k", -100, 0) || rl.AllowAt("k", math.NaN(), 0) {

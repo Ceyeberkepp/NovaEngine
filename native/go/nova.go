@@ -5,8 +5,8 @@
 //
 // Semantics mirror the TypeScript implementations in ../../src (same math,
 // same defaults: alpha 0.1, warmup 20, z-threshold 3; AI severity 1-6,
-// human 7+), except the rate limiter is strictly bounded (evicts the
-// least-recently-updated bucket when full instead of growing past maxKeys).
+// human 7+). The rate limiter is strictly bounded at maxKeys and fail-closed
+// for new keys when full (only fully-refilled buckets may be evicted).
 // All types are safe for concurrent use. Standard library only.
 package nova
 
@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the Nova Engine version this module mirrors.
-const Version = "0.2.1"
+const Version = "0.2.2"
 
 // ---------- BaselineAnomaly (mirrors src/smart.ts) ----------
 
@@ -202,13 +202,25 @@ type bucket struct {
 }
 
 // RateLimiter is a token-bucket limiter per key, strictly bounded at
-// maxKeys (idle buckets pruned first, then least-recently-updated evicted).
+// maxKeys. Eviction can never reset a client's quota: when full, only a
+// bucket that has fully refilled by now may be evicted (recreating it later
+// yields the same full bucket). If none is fully refilled, a NEW key is
+// denied (fail-closed) instead of evicting a depleted bucket — a fresh-key
+// flood cannot flush a victim's spent quota back to full. Existing keys are
+// never denied by the bound. Trade-off: under a sustained fresh-key flood,
+// legitimate new keys are denied until some bucket fully refills; size
+// maxKeys for the real key population. Mirrors the TypeScript/Rust limiters.
 type RateLimiter struct {
 	mu              sync.Mutex
 	buckets         map[string]*bucket
 	capacity        float64
 	refillPerSecond float64
 	maxKeys         int
+	// Earliest time any bucket could become fully refilled, cached after a
+	// full-map scan found none evictable, so a fresh-key flood is denied in
+	// O(1) instead of rescanning per key. Existing-key spends only push real
+	// refill times later, so this stays a safe lower bound.
+	blockedUntilMs int64
 }
 
 func NewRateLimiter(capacity, refillPerSecond float64) *RateLimiter {
@@ -236,21 +248,8 @@ func (rl *RateLimiter) AllowAt(key string, cost float64, nowMs int64) bool {
 	defer rl.mu.Unlock()
 	b, ok := rl.buckets[key]
 	if !ok {
-		if len(rl.buckets) >= rl.maxKeys {
-			for k, ob := range rl.buckets {
-				if nowMs-ob.updatedAtMs > 3_600_000 {
-					delete(rl.buckets, k)
-				}
-			}
-		}
-		if len(rl.buckets) >= rl.maxKeys {
-			oldestKey, oldestAt := "", int64(math.MaxInt64)
-			for k, ob := range rl.buckets {
-				if ob.updatedAtMs < oldestAt {
-					oldestKey, oldestAt = k, ob.updatedAtMs
-				}
-			}
-			delete(rl.buckets, oldestKey)
+		if len(rl.buckets) >= rl.maxKeys && !rl.evictFullyRefilled(nowMs) {
+			return false // fail-closed: never reset a depleted bucket's quota
 		}
 		b = &bucket{tokens: rl.capacity, updatedAtMs: nowMs}
 		rl.buckets[key] = b
@@ -263,6 +262,41 @@ func (rl *RateLimiter) AllowAt(key string, cost float64, nowMs int64) bool {
 		b.tokens -= cost
 		return true
 	}
+	return false
+}
+
+// evictFullyRefilled evicts one fully-refilled bucket
+// (least-recently-updated first). Returns false when none is evictable —
+// the caller then denies the new key rather than resetting anyone's quota.
+// Caller must hold rl.mu.
+func (rl *RateLimiter) evictFullyRefilled(nowMs int64) bool {
+	if nowMs < rl.blockedUntilMs {
+		return false
+	}
+	earliest := int64(math.MaxInt64)
+	victimKey, victimAt, found := "", int64(math.MaxInt64), false
+	for k, ob := range rl.buckets {
+		elapsed := float64(nowMs-ob.updatedAtMs) / 1000
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		if ob.tokens+elapsed*rl.refillPerSecond >= rl.capacity-1e-9 {
+			if !found || ob.updatedAtMs < victimAt {
+				victimKey, victimAt, found = k, ob.updatedAtMs, true
+			}
+		} else if rl.refillPerSecond > 0 {
+			ready := math.Ceil(float64(ob.updatedAtMs) + (rl.capacity-ob.tokens)/rl.refillPerSecond*1000)
+			if ready < float64(earliest) {
+				earliest = int64(ready)
+			}
+		}
+	}
+	if found {
+		delete(rl.buckets, victimKey)
+		rl.blockedUntilMs = 0
+		return true
+	}
+	rl.blockedUntilMs = earliest // MaxInt64 when refill is 0
 	return false
 }
 

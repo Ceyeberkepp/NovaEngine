@@ -15,16 +15,26 @@ struct Bucket {
 }
 
 /// Token-bucket rate limiter per key (IP, tenant, API key, enrollment token…).
-/// Strictly bounded: when full, idle (>1h) buckets are pruned first, then the
-/// least-recently-updated bucket is evicted — the map never exceeds max_keys.
-/// (TypeScript matches this bound since v0.2.1. Evicting a bucket resets that key to a
-/// full bucket, same as the TS prune path.)
+/// Strictly bounded: the map never exceeds max_keys. Eviction can never reset
+/// a client's quota: when full, only a bucket that has fully refilled by now
+/// may be evicted (recreating it later yields the same full bucket). If none
+/// is fully refilled, a NEW key is denied (fail-closed) instead of evicting a
+/// depleted bucket — a fresh-key flood cannot flush a victim's spent quota
+/// back to full. Existing keys are never denied by the bound. Trade-off:
+/// under a sustained fresh-key flood, legitimate new keys are denied until
+/// some bucket fully refills; size max_keys for the real key population.
+/// Mirrors the TypeScript and Go limiters.
 #[derive(Debug, Clone)]
 pub struct RateLimiter {
     buckets: HashMap<String, Bucket>,
     capacity: f64,
     refill_per_second: f64,
     max_keys: usize,
+    /// Earliest time any bucket could become fully refilled, cached after a
+    /// full-map scan found none evictable, so a fresh-key flood is denied in
+    /// O(1) instead of rescanning per key. Existing-key spends only push real
+    /// refill times later, so this stays a safe lower bound.
+    blocked_until_ms: i64,
 }
 
 impl RateLimiter {
@@ -33,7 +43,7 @@ impl RateLimiter {
     }
 
     pub fn with_max_keys(capacity: f64, refill_per_second: f64, max_keys: usize) -> Self {
-        Self { buckets: HashMap::new(), capacity, refill_per_second, max_keys: max_keys.max(1) }
+        Self { buckets: HashMap::new(), capacity, refill_per_second, max_keys: max_keys.max(1), blocked_until_ms: 0 }
     }
 
     /// Returns true if allowed (consumes `cost` tokens). Uses wall clock.
@@ -49,13 +59,8 @@ impl RateLimiter {
         if let Some(b) = self.buckets.get_mut(key) {
             return Self::step(b, self.capacity, self.refill_per_second, cost, now_ms);
         }
-        if self.buckets.len() >= self.max_keys {
-            self.prune(now_ms);
-        }
-        if self.buckets.len() >= self.max_keys {
-            if let Some(oldest) = self.buckets.iter().min_by_key(|(_, b)| b.updated_at_ms).map(|(k, _)| k.clone()) {
-                self.buckets.remove(&oldest);
-            }
+        if self.buckets.len() >= self.max_keys && !self.evict_fully_refilled(now_ms) {
+            return false; // fail-closed: never reset a depleted bucket's quota
         }
         let mut b = Bucket { tokens: self.capacity, updated_at_ms: now_ms };
         let allowed = Self::step(&mut b, self.capacity, self.refill_per_second, cost, now_ms);
@@ -91,8 +96,39 @@ impl RateLimiter {
         }
     }
 
-    fn prune(&mut self, now_ms: i64) {
-        self.buckets.retain(|_, b| now_ms - b.updated_at_ms <= 3_600_000);
+    /// Evict one fully-refilled bucket (least-recently-updated first).
+    /// Returns false when none is evictable — the caller then denies the new
+    /// key rather than resetting anyone's quota.
+    fn evict_fully_refilled(&mut self, now_ms: i64) -> bool {
+        if now_ms < self.blocked_until_ms {
+            return false;
+        }
+        let mut earliest = i64::MAX;
+        let mut victim: Option<(String, i64)> = None;
+        for (k, b) in &self.buckets {
+            let refilled = b.tokens
+                + ((now_ms - b.updated_at_ms).max(0) as f64 / 1000.0) * self.refill_per_second;
+            if refilled >= self.capacity - 1e-9 {
+                if victim.as_ref().map_or(true, |(_, at)| b.updated_at_ms < *at) {
+                    victim = Some((k.clone(), b.updated_at_ms));
+                }
+            } else if self.refill_per_second > 0.0 {
+                let ready = b.updated_at_ms as f64
+                    + ((self.capacity - b.tokens) / self.refill_per_second) * 1000.0;
+                earliest = earliest.min(ready.ceil() as i64);
+            }
+        }
+        match victim {
+            Some((k, _)) => {
+                self.buckets.remove(&k);
+                self.blocked_until_ms = 0;
+                true
+            }
+            None => {
+                self.blocked_until_ms = earliest; // i64::MAX when refill is 0
+                false
+            }
+        }
     }
 
     pub fn size(&self) -> usize {
@@ -332,6 +368,42 @@ mod tests {
             rl.allow_at(&format!("key{i}"), 1.0, i as i64);
             assert!(rl.size() <= 4, "size {} exceeded bound", rl.size());
         }
+    }
+
+    #[test]
+    fn rate_limiter_eviction_never_resets_quota_fail_closed() {
+        // refill 0: spent buckets never refill, so none is ever evictable.
+        let mut rl = RateLimiter::with_max_keys(1.0, 0.0, 2);
+        assert!(rl.allow_at("victim", 1.0, 0));
+        assert!(!rl.allow_at("victim", 1.0, 0));
+        assert!(rl.allow_at("other", 1.0, 0)); // map full, both depleted
+        for i in 0..100 {
+            assert!(!rl.allow_at(&format!("flood{i}"), 1.0, 0), "new key must fail closed");
+        }
+        assert_eq!(rl.size(), 2);
+        assert!(!rl.allow_at("victim", 1.0, 0), "victim quota must not reset");
+        assert!(!rl.allow_at("other", 1.0, 0));
+    }
+
+    #[test]
+    fn rate_limiter_evicts_only_fully_refilled() {
+        // Full (unspent) bucket may be evicted; spent one may not.
+        let mut rl = RateLimiter::with_max_keys(1.0, 0.0, 2);
+        assert!(!rl.allow_at("full", 2.0, 0)); // cost > capacity: bucket stays full
+        assert!(rl.allow_at("victim", 1.0, 0));
+        assert!(rl.allow_at("new", 1.0, 0)); // evicts the full bucket
+        assert_eq!(rl.size(), 2);
+        assert!(!rl.allow_at("victim", 1.0, 0));
+
+        // Spent bucket evictable only after fully refilling (1 token at 1/s).
+        let mut rl2 = RateLimiter::with_max_keys(1.0, 1.0, 1);
+        assert!(rl2.allow_at("victim", 1.0, 0));
+        assert!(!rl2.allow_at("new", 1.0, 0)); // not refilled: fail-closed
+        assert!(!rl2.allow_at("victim", 1.0, 0)); // not reset
+        assert!(!rl2.allow_at("new", 1.0, 999)); // still not full
+        assert!(rl2.allow_at("new", 1.0, 1000)); // fully refilled: evictable
+        assert_eq!(rl2.size(), 1);
+        assert!(!rl2.allow_at("victim", 1.0, 1000)); // new bucket depleted
     }
 
     #[test]

@@ -27,13 +27,13 @@ Do not integrate, do not touch.
 
 | Module | Provides |
 |---|---|
-| `pipeline` | `BoundedPipeline`: bounded queue, concurrency cap, backpressure (`reject`/`wait`), drain/close, stats + metrics. Replaces unbounded `Promise.all`/fire-and-forget. |
+| `pipeline` | `BoundedPipeline`: bounded queue, concurrency cap, backpressure (`reject`/`wait` with bounded `maxWaiters`, default = capacity), drain/close, stats + metrics. Replaces unbounded `Promise.all`/fire-and-forget. |
 | `cache` | `NovaCache`: TTL + LRU, single-flight `getOrLoad`, tag/prefix invalidation, hit-rate stats. |
 | `scheduler` | `NovaScheduler`: interval + 5-field cron, jitter, no-overlap, inspectable `list()` (runs/failures/last/next) instead of invisible timers. |
 | `resilience` | `withRetry` (exp. backoff + jitter), `CircuitBreaker` (closed/open/half-open), `withFallback` graceful degradation with honest `degraded` flag. |
 | `metrics` | `MetricsRegistry`: counters/gauges/histograms (p50/p95/p99), label support, bounded memory. `MetricsSink` interface for host exporters. |
 | `health` | `HealthRegistry` (critical vs degraded checks, timeouts, honest status), structured JSON logger with secret redaction, tracer hook (`loggerTracer`, OTel-pluggable). |
-| `security` | Per-key token-bucket `RateLimiter`, `validate` input helpers, `timingSafeEqual`, `redactSecrets`, `SecretValue` masking. |
+| `security` | Per-key token-bucket `RateLimiter` (strictly bounded at `maxKeys`; only fully-refilled buckets evict, new keys fail-closed when full — eviction never resets quota), `validate` input helpers, `timingSafeEqual`, `redactSecrets`, `SecretValue` masking. |
 | `network` | Public-network core — see below. |
 | `updates` | Ed25519-signed update manifests, artifact SHA-256 verify, semver compare, deterministic staged-rollout buckets, `decideUpdate`. |
 | `licensing` | Hooks only: `DeviceCapGuard` (15-device unlicensed default, expiry fallback), `verifyIntegrity` hash-manifest check. Enforcement stays compiled into host apps. |

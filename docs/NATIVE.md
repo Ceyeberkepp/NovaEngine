@@ -23,11 +23,14 @@ AI 1–6 / human 7+), verified by matching test cases in all four
 implementations, including the EWMA spike z-score (543.9 in TS, Rust FFI,
 and C). Two deliberate differences:
 
-- Native rate limiters are **strictly bounded** at `maxKeys`: idle buckets
-  prune first, then the least-recently-updated bucket is evicted. The TS
-  version can grow past `maxKeys` when nothing is idle (memory-exhaustion
-  hole); native closes it. Eviction resets that key to a full bucket, same
-  as the TS prune path.
+- Rate limiters (TS, Rust, Go) are **strictly bounded** at `maxKeys` and
+  eviction never resets a client's quota (v0.2.2): when full, only a
+  fully-refilled bucket may be evicted; if none is fully refilled, new keys
+  are denied fail-closed rather than evicting a depleted bucket, so a
+  fresh-key flood cannot flush a victim back to a full bucket. The C kernel
+  is stateless — the caller owns the bucket table and must apply the same
+  policy, using `nova_token_bucket_fully_refilled()` (see
+  `native/c/nova_kernel.h`).
 - Native caches omit single-flight loading (async orchestration): hosts
   load outside the lock and `set` the result.
 

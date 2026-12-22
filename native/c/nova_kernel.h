@@ -35,9 +35,28 @@ typedef struct {
 } nova_token_bucket;
 
 /* Token bucket step. Returns 1 if allowed (consumes cost), 0 if denied,
- * -1 on NULL bucket. First call initializes to full capacity. */
+ * -1 on NULL bucket. First call initializes to full capacity.
+ *
+ * STATELESS / CALLER-OWNED STORAGE: this kernel keeps no key map and does
+ * no eviction — the caller resolves each key to its bucket and owns the
+ * table. That makes the table policy the caller's security responsibility,
+ * and it must match the TS/Rust/Go limiters: bound the table (maxKeys);
+ * when full, evict ONLY a bucket that has fully refilled by now (see
+ * nova_token_bucket_fully_refilled) — recreating it later yields the same
+ * full bucket, so eviction gains an attacker nothing. If no bucket is
+ * fully refilled, DENY the new key (fail-closed). Never evict, zero, or
+ * reinitialize a depleted bucket to make room: that resets that client's
+ * spent quota to full, and a fresh-key flood could flush any victim. */
 int nova_token_bucket_allow(nova_token_bucket *bucket, double capacity,
                             double refill_per_second, double cost, int64_t now_ms);
+
+/* 1 if the bucket has fully refilled by now_ms (or is uninitialized, i.e.
+ * still full) and is therefore safe to evict/reuse for a different key
+ * without resetting anyone's quota; 0 if it still holds spent quota, or on
+ * NULL/invalid config. Does not mutate the bucket. */
+int nova_token_bucket_fully_refilled(const nova_token_bucket *bucket,
+                                     double capacity,
+                                     double refill_per_second, int64_t now_ms);
 
 /* Constant-time compare; 1 = equal, 0 = not equal / NULL. Length mismatch
  * is the caller's check (same contract as TS/Rust/Go versions). */
