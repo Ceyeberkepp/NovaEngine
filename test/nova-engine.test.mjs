@@ -4,7 +4,7 @@ import { BoundedPipeline, QueueFullError, NovaCache, NovaScheduler, parseCron, n
   withRetry, CircuitBreaker, CircuitOpenError, MetricsRegistry,
   BaselineAnomaly, DispositionLearner, SeverityRouter, NOVA_ENGINE_VERSION } from "../dist/index.js";
 
-test("version exported", () => assert.equal(NOVA_ENGINE_VERSION, "0.1.0"));
+test("version exported", () => assert.equal(NOVA_ENGINE_VERSION, "0.2.0"));
 
 test("pipeline respects concurrency and completes all", async () => {
   let running = 0, peak = 0, done = 0;

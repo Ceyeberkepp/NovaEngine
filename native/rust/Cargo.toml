@@ -1,0 +1,18 @@
+[package]
+name = "nova-engine-native"
+version = "0.2.0"
+edition = "2021"
+license = "LicenseRef-Proprietary"
+description = "Nova Engine native hot paths (Rust) for Cyverax Nova apps. Proprietary; see ../../LICENSE. Not for Nexus Workspace/NovaNexus."
+
+# Zero dependencies by design: builds offline, no supply-chain surface.
+[dependencies]
+
+[lib]
+name = "nova_engine_native"
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -18,9 +18,10 @@ Do not integrate, do not touch.
 - Adapter pattern: each host writes a thin `nova-adapter` module that wires
   engine primitives to its own stores/config. Engine code stays host-agnostic;
   host specifics never leak into the engine.
-- Go module (agents) and Rust FFI come later, only where they make a measured
-  difference (Gustavo's Rust+C rule), mirroring the same interfaces:
-  pipeline, cache, scheduler, rate limiter, severity routing.
+- Native components (v0.2.0, `docs/NATIVE.md`): Rust crate + C ABI, C kernel,
+  and Go module mirroring the CPU-bound interfaces (cache, rate limiter,
+  anomaly, redaction, severity routing) where they make a measured
+  difference (Gustavo's C/Rust/Go rule). I/O and policy primitives stay TS.
 
 ## Primitives (v0.1.0, all real + tested)
 
@@ -61,7 +62,7 @@ Per-app deployment patterns are in `docs/ROLLOUT.md`.
 
 Semver. `0.x`: minor = new primitives/features, patch = fixes; breaking
 interface changes bump minor and are called out in `CHANGELOG.md` with the
-adapter migration. Hosts pin exact versions (`"@cyverax/nova-engine": "0.1.0"`,
+adapter migration. Hosts pin exact versions (`"@cyverax/nova-engine": "0.2.0"`,
 no `^`) until 1.0. Each release: tag `vX.Y.Z`, changelog entry, benchmark run
 recorded. Distribution until a private registry exists: vendored tarball /
 git dependency on the private repo — host installers must keep working
@@ -69,14 +70,11 @@ one-click with no operator steps, so the engine ships *inside* each host's
 build, never fetched at install time from a private source the operator
 can't reach.
 
-## Licensing / visibility (decision flagged for Gustavo)
+## Licensing / visibility (decided by Gustavo, 2026-12-21)
 
-Default applied: **private repo + proprietary notice**, matching NexusRMM
-(private) and Horus (proprietary LICENSE). ⚠️ Open decision: NexusRMM is
-dual-licensed (GPL home ≤15 devices / commercial beyond). Bundling a
-proprietary engine into a GPL-distributed build can conflict with GPL terms
-for recipients. Options: (a) license the engine to each host under that host's
-own terms (dual-license the engine the same way), (b) keep engine proprietary
-and treat NexusRMM's GPL tier as not including engine source (risky), or
-(c) make the engine GPL-compatible. **Gustavo to decide before NexusRMM ships
-a public build containing the engine.** Horus (proprietary) has no conflict.
+**Proprietary, not open source** — Nova Engine, Eyeofhorus, and NexusRMM
+(this supersedes the earlier NexusRMM GPL home-tier framing; older
+assessment docs that flag a GPL conflict are historical). The repository is
+**public by Gustavo's choice, license text only**: anyone can read it, and
+the `LICENSE` grants no rights. Hosts bundle the engine inside their own
+builds; installers never fetch it at install time.

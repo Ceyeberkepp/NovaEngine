@@ -20,3 +20,16 @@ rate-limiter allow ops=200,000 allowed=200,000: 111.8ms, 1,789,692 ops/s
 validate.string ops=100,000: 7.2ms, 13,841,727 ops/s
 redactSecrets ops=50,000: 291.5ms, 171,498 ops/s
 ```
+
+## Native vs TypeScript — v0.2.0 (2026-12-22, same host/session)
+
+Full method, caveats, and honest read in `docs/NATIVE.md`. Same op counts
+and inputs as `bench/bench.mjs`; shared/throttled CPU, ratios approximate.
+
+| Operation | TypeScript | Rust | Go | C kernel |
+|---|---:|---:|---:|---:|
+| Cache set 100k | 1.19M ops/s | 2.11M (1.8x) | 2.20M (steady-state overwrite) | — |
+| Cache get 100k | 1.67M ops/s | 5.13M (3.1x) | 4.66M (2.8x) | — |
+| Anomaly observe 200k (keyed) | 7.88M ops/s | 7.73M (1.0x) | 4.96M (0.6x) | 39.7M (pre-resolved step) |
+| Rate-limiter allow 200k (keyed) | 5.08M ops/s | 7.62M (1.5x) | 4.15M (0.8x) | 253M (pre-resolved step) |
+| Redact secrets 50k | 0.68M ops/s | 2.42M (3.6x) | 1.83M (2.7x) | 2.23M (3.3x) |
