@@ -1,0 +1,28 @@
+//! Nova Engine — native hot paths (Rust).
+//!
+//! Proprietary. See `../../LICENSE`. Not for Nexus Workspace / NovaNexus
+//! (it has its own engine).
+//!
+//! This crate ports only the CPU-bound primitives of `@cyverax/nova-engine`
+//! where native code makes a measured difference (see `docs/NATIVE.md` for
+//! same-host numbers): EWMA anomaly detection, token-bucket rate limiting,
+//! secret redaction, TTL/LRU cache, severity routing, disposition learning,
+//! and constant-time comparison. I/O and policy primitives (pipeline,
+//! scheduler, resilience, network origin, signed updates, licensing hooks)
+//! stay in TypeScript — porting them would add surface without a measured win.
+//!
+//! Semantics mirror the TypeScript implementations, including defaults
+//! (alpha 0.1, warmup 20, z-threshold 3; AI severity 1–6, human 7+), except
+//! where noted: the rate limiter is strictly bounded (evicts the
+//! least-recently-updated bucket when full instead of growing past max_keys).
+
+pub mod cache;
+pub mod ffi;
+pub mod security;
+pub mod smart;
+
+pub use cache::{CacheStats, NovaCache};
+pub use security::{redact_secrets, timing_safe_equal, RateLimiter};
+pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
+
+pub const NOVA_ENGINE_VERSION: &str = "0.2.0";

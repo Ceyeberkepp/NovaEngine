@@ -1,0 +1,127 @@
+/* Nova Engine C kernel tests + bench. Proprietary.
+ *   cc -O2 -std=c11 -Wall -Wextra -o test_kernel test_kernel.c nova_kernel.c -lm
+ *   ./test_kernel          run tests
+ *   ./test_kernel --bench  same-shape bench vs bench/bench.mjs (kernel-level:
+ *                          series/buckets pre-resolved, no key hashing) */
+#define _POSIX_C_SOURCE 199309L
+#include "nova_kernel.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+static int failures = 0;
+#define CHECK(cond)                                                        \
+    do {                                                                   \
+        if (!(cond)) {                                                     \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);         \
+            failures++;                                                    \
+        }                                                                  \
+    } while (0)
+
+static void check_redact(const char *in, const char *expected) {
+    char out[512];
+    long n = nova_redact_secrets(in, out, sizeof(out));
+    if (n < 0 || strcmp(out, expected) != 0) {
+        printf("FAIL redact(%s) = %s, expected %s\n", in, n < 0 ? "<error>" : out, expected);
+        failures++;
+    }
+}
+
+static int run_tests(void) {
+    /* EWMA warmup then spike; NULL safety */
+    CHECK(nova_ewma_observe(NULL, 1.0, 0.1, 20, 3.0, NULL) == -1);
+    nova_ewma s = {0, 0, 0};
+    for (int i = 0; i < 30; i++)
+        CHECK(nova_ewma_observe(&s, 50.0 + (i % 3), 0.1, 20, 3.0, NULL) == 0);
+    double z = 0;
+    CHECK(nova_ewma_observe(&s, 500.0, 0.1, 20, 3.0, &z) == 1);
+    CHECK(z >= 3.0);
+
+    /* Token bucket: burst, deny, refill */
+    nova_token_bucket b = {0, 0, 0};
+    CHECK(nova_token_bucket_allow(NULL, 3, 1, 1, 0) == -1);
+    CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 0) == 1);
+    CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 0) == 1);
+    CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 0) == 1);
+    CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 0) == 0);
+    CHECK(nova_token_bucket_allow(&b, 3, 1, 1, 1000) == 1);
+
+    /* Constant-time compare + severity rule */
+    CHECK(nova_timing_safe_equal((const unsigned char *)"abc", (const unsigned char *)"abc", 3) == 1);
+    CHECK(nova_timing_safe_equal((const unsigned char *)"abc", (const unsigned char *)"abd", 3) == 0);
+    CHECK(nova_timing_safe_equal(NULL, (const unsigned char *)"abc", 3) == 0);
+    CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
+    CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
+    CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.2.0") == 0);
+
+    /* Redaction mirrors TS */
+    check_redact("Authorization: Bearer abc.def-123", "Authorization=[REDACTED]");
+    check_redact("auth Bearer abc.def-123 ok", "auth [REDACTED] ok");
+    check_redact("login failed password=hunter2 user=bob", "login failed password=[REDACTED] user=bob");
+    check_redact("api_key: xyz123", "api_key=[REDACTED]");
+    check_redact("API-KEY=xyz123", "API-KEY=[REDACTED]");
+    check_redact("token = abc", "token =[REDACTED]");
+    check_redact("key sk-12345678abcd end", "key [REDACTED] end");
+    check_redact("ghp_12345678", "[REDACTED]");
+    check_redact("github_pat_12345678", "[REDACTED]");
+    check_redact("xoxb-12345678", "[REDACTED]");
+    check_redact("sk-short", "sk-short");
+    check_redact("device-01 enrolled ok, severity 3, tokens=5 remaining",
+                 "device-01 enrolled ok, severity 3, tokens=5 remaining");
+    char tiny[4];
+    CHECK(nova_redact_secrets("password=hunter2", tiny, sizeof(tiny)) == -1);
+    CHECK(nova_redact_secrets(NULL, tiny, sizeof(tiny)) == -1);
+
+    if (failures == 0) printf("C kernel tests: all passed\n");
+    return failures ? 1 : 0;
+}
+
+static double now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+static void report(const char *label, long ops, double t0, const char *extra) {
+    double ms = now_ms() - t0;
+    printf("%s ops=%ld: %.1fms, %.0f ops/s%s\n", label, ops, ms, ops / (ms / 1000.0), extra);
+}
+
+static int run_bench(void) {
+    printf("Nova Engine native bench (c kernel, pre-resolved series/buckets) — version %s\n",
+           nova_kernel_version());
+    char extra[128];
+
+    static nova_ewma series[100];
+    double t0 = now_ms();
+    long anomalies = 0;
+    for (long i = 0; i < 200000; i++)
+        anomalies += nova_ewma_observe(&series[i % 100], 50.0 + sin((double)i) * 5.0, 0.1, 20, 3.0, NULL);
+    snprintf(extra, sizeof(extra), " anomalies=%ld", anomalies);
+    report("baseline-anomaly kernel-step", 200000, t0, extra);
+
+    static nova_token_bucket buckets[1000];
+    t0 = now_ms();
+    long allowed = 0;
+    for (long i = 0; i < 200000; i++)
+        allowed += nova_token_bucket_allow(&buckets[i % 1000], 1e9, 1e9, 1, i);
+    snprintf(extra, sizeof(extra), " allowed=%ld", allowed);
+    report("rate-limiter kernel-step", 200000, t0, extra);
+
+    char out[256];
+    t0 = now_ms();
+    long total = 0;
+    for (long i = 0; i < 50000; i++)
+        total += nova_redact_secrets("login failed password=<redacted>", out, sizeof(out));
+    snprintf(extra, sizeof(extra), " out_len_total=%ld", total);
+    report("redact_secrets", 50000, t0, extra);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "--bench") == 0) return run_bench();
+    return run_tests();
+}

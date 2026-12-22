@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0 — 2026-12-21
+
+Native engine: C/Rust/Go hot paths where they make a measured difference
+(`docs/NATIVE.md`), semantics mirroring the TypeScript primitives.
+
+- Rust crate `native/rust/` (zero dependencies): keyed `BaselineAnomaly`,
+  strictly-bounded `RateLimiter`, TTL/LRU `NovaCache`, `redact_secrets`,
+  `timing_safe_equal`, `SeverityRouter`, `DispositionLearner`, C ABI
+  (`nova_engine_ffi.h`, staticlib/cdylib). Measured vs TS same-host:
+  cache get 3.1x, redact 3.6x, rate limiter 1.5x, keyed anomaly ~1.0x.
+- C kernel `native/c/`: EWMA step (~39.7M/s pre-resolved), token bucket
+  (~253M/s pre-resolved), timing-safe compare, severity routing, redaction
+  (2.23M/s, 3.3x TS).
+- Go module `native/go/` (stdlib only, concurrent-safe): same interfaces;
+  cache get 2.8x and redact 2.7x vs TS, keyed anomaly/rate slower than TS
+  in the bench shape (documented honestly in `docs/NATIVE.md`).
+- Fix: fresh `npm run build` failed in v0.1.0 — `@types/node` was missing
+  from devDependencies. Added; `package-lock.json` now committed.
+- License text: proprietary / not open source, public visibility grants no
+  rights (superseded GPL framing removed).
+
+Excluded by direction: Nexus Workspace / NovaNexus (own engine).
+
 ## 0.1.0 — 2026-12-21
 
 Initial release. Real implementations + tests + benchmarks for:
