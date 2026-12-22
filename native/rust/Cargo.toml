@@ -1,6 +1,6 @@
 [package]
 name = "nova-engine-native"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 license = "LicenseRef-Proprietary"
 description = "Nova Engine native hot paths (Rust) for Cyverax Nova apps. Proprietary; see ../../LICENSE. Not for Nexus Workspace/NovaNexus."

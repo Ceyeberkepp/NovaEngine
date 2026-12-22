@@ -13,8 +13,8 @@
 //!
 //! Semantics mirror the TypeScript implementations, including defaults
 //! (alpha 0.1, warmup 20, z-threshold 3; AI severity 1–6, human 7+), except
-//! where noted: the rate limiter is strictly bounded (evicts the
-//! least-recently-updated bucket when full instead of growing past max_keys).
+//! where noted: the rate limiter is strictly bounded at max_keys and
+//! fail-closed for new keys when full (only fully-refilled buckets evict).
 
 pub mod cache;
 pub mod ffi;
@@ -25,4 +25,4 @@ pub use cache::{CacheStats, NovaCache};
 pub use security::{redact_secrets, timing_safe_equal, RateLimiter};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.2.1";
+pub const NOVA_ENGINE_VERSION: &str = "0.2.2";

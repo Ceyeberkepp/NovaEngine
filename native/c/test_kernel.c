@@ -60,7 +60,19 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.2.1") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.2.2") == 0);
+
+    /* Eviction safety: only a fully-refilled bucket may be reused for a
+     * different key (caller-owned table; see nova_kernel.h). */
+    nova_token_bucket eb = {0, 0, 0};
+    CHECK(nova_token_bucket_fully_refilled(NULL, 1, 1, 0) == 0);
+    CHECK(nova_token_bucket_fully_refilled(&eb, 1, 1, 0) == 1); /* uninitialized = full */
+    CHECK(nova_token_bucket_allow(&eb, 1, 1, 1, 0) == 1);       /* spend it */
+    CHECK(nova_token_bucket_fully_refilled(&eb, 1, 1, 0) == 0); /* depleted: do not evict */
+    CHECK(nova_token_bucket_fully_refilled(&eb, 1, 1, 999) == 0);
+    CHECK(nova_token_bucket_fully_refilled(&eb, 1, 1, 1000) == 1); /* refilled: safe */
+    CHECK(nova_token_bucket_fully_refilled(&eb, 1, 0, 100000) == 0); /* refill 0: never */
+    CHECK(nova_token_bucket_fully_refilled(&eb, 0, 1, 1000) == 0);   /* invalid config */
 
     /* Redaction mirrors TS */
     check_redact("Authorization: Bearer abc.def-123", "Authorization=[REDACTED]");

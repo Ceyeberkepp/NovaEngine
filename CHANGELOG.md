@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.2 — 2026-12-22
+- Fix: BoundedPipeline `wait` backpressure parked an unbounded number of
+  waiting submits (queue was bounded, waiters were not — memory exhaustion
+  under a submit flood). New `maxWaiters` option (default = `capacity`,
+  `0` = never wait, invalid values fail closed to 0); submits beyond it
+  throw `QueueFullError` (now carries `maxWaiters`) and count as rejected.
+  Stats gain `peakWaiting`. Total pending work is now always bounded:
+  concurrency + capacity + maxWaiters. Hosts relying on unlimited waiting
+  must set `maxWaiters` explicitly and handle `QueueFullError`.
+- Fix: RateLimiter eviction could reset a client's quota — a fresh-key
+  flood evicted depleted buckets, restoring victims to a full bucket.
+  Now only a fully-refilled bucket may be evicted (recreating it gains an
+  attacker nothing); if none is fully refilled, new keys are denied
+  fail-closed instead. Existing keys are never denied by the bound.
+  Applied to TypeScript, Rust, and Go limiters. Trade-off: under a
+  sustained fresh-key flood, legitimate new keys are denied until some
+  bucket fully refills — size `maxKeys` for the real key population.
+- C kernel is stateless (caller owns the bucket table): documented the
+  matching table policy in `nova_kernel.h` and added
+  `nova_token_bucket_fully_refilled()` so C hosts can apply the same
+  evict-only-fully-refilled / deny-new-keys rule.
+- Hardening: non-finite pipeline `concurrency`/`capacity` and limiter
+  `maxKeys` fall back to finite defaults instead of silently unbounding
+  the queue/map (NaN comparisons are all false).
+
 ## 0.2.1 — 2026-12-22
 - Fix: TypeScript RateLimiter is now strictly bounded at maxKeys (LRU eviction);
   a fresh-key flood could previously grow the bucket map past maxKeys when no
