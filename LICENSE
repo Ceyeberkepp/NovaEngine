@@ -1,0 +1,11 @@
+Nova Engine — Proprietary License
+
+Copyright (c) 2026 Gustavo Adolfo Almanza Vargas / Cyverax Nova. All rights reserved.
+
+This software is proprietary and confidential. No part of it may be copied,
+modified, distributed, sublicensed, or used except as part of Gustavo's /
+Cyverax Nova's own applications under terms he sets per application.
+
+Note: licensing interaction with dual-licensed host applications (e.g.
+NexusRMM GPL home tier / commercial) is an open decision for the owner —
+see docs/ARCHITECTURE.md. This notice does not grant any GPL rights.
