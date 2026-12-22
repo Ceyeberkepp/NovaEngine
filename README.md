@@ -26,7 +26,7 @@ import { BoundedPipeline, NovaCache, NovaScheduler, SeverityRouter } from "@cyve
 Host apps pin an exact version and wire everything through one adapter module
 (`docs/INTEGRATION.md`). Zero runtime dependencies, Node ≥ 18, TypeScript.
 
-## Native components (v0.2.0)
+## Native components (v0.2.1)
 
 CPU-bound hot paths also ship natively, where C/Rust/Go make a measured
 difference (`docs/NATIVE.md` for numbers and honest limits):

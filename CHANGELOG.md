@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1 — 2026-12-22
+- Fix: TypeScript RateLimiter is now strictly bounded at maxKeys (LRU eviction);
+  a fresh-key flood could previously grow the bucket map past maxKeys when no
+  bucket was idle. Matches Rust/Go native bound.
+- Fix: BoundedPipeline wait policy uses FIFO slot reservations, so queued can
+  never exceed configured capacity under submit floods/reentrancy; stats gain
+  `waiting`.
+- Hardening (TS/Rust/C/Go): invalid (non-finite/non-positive) cost or config
+  denies and never mints tokens past capacity.
+
 ## 0.2.0 — 2026-12-21
 
 Native engine: C/Rust/Go hot paths where they make a measured difference

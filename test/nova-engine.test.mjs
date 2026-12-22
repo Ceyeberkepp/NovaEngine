@@ -4,7 +4,7 @@ import { BoundedPipeline, QueueFullError, NovaCache, NovaScheduler, parseCron, n
   withRetry, CircuitBreaker, CircuitOpenError, MetricsRegistry,
   BaselineAnomaly, DispositionLearner, SeverityRouter, NOVA_ENGINE_VERSION } from "../dist/index.js";
 
-test("version exported", () => assert.equal(NOVA_ENGINE_VERSION, "0.2.0"));
+test("version exported", () => assert.equal(NOVA_ENGINE_VERSION, "0.2.1"));
 
 test("pipeline respects concurrency and completes all", async () => {
   let running = 0, peak = 0, done = 0;
@@ -31,6 +31,21 @@ test("pipeline wait backpressure eventually runs", async () => {
     handler: async () => { await new Promise(r => setTimeout(r, 5)); done++; } });
   await Promise.all([p.submit(1), p.submit(2), p.submit(3), p.submit(4)]);
   assert.equal(done, 4);
+});
+
+test("pipeline wait policy never exceeds capacity under submit flood", async () => {
+  const releases = [];
+  const p = new BoundedPipeline({ name: "t", concurrency: 1, capacity: 2, backpressure: "wait",
+    handler: () => new Promise(r => releases.push(r)) });
+  const jobs = Array.from({ length: 20 }, (_, i) => p.submit(i));
+  await new Promise(r => setTimeout(r, 10));
+  assert.ok(p.snapshot().queued <= 2, `queued ${p.snapshot().queued} > capacity 2`);
+  assert.ok(p.snapshot().waiting > 0);
+  while (releases.length) { releases.shift()(); await new Promise(r => setTimeout(r, 5));
+    assert.ok(p.snapshot().queued <= 2); assert.ok(p.snapshot().peakQueued <= 2); }
+  await Promise.all(jobs);
+  assert.equal(p.snapshot().completed, 20);
+  assert.ok(p.snapshot().peakQueued <= 2);
 });
 
 test("pipeline handler error rejects submit and counts failure", async () => {
@@ -149,6 +164,20 @@ test("rate limiter token bucket", () => {
   assert.equal(rl.allow("ip1"), true); assert.equal(rl.allow("ip1"), false);
   assert.equal(rl.allow("ip2"), true); // per-key isolation
   assert.ok(rl.retryAfterMs("ip1") > 0);
+});
+
+test("rate limiter strictly bounded under fresh-key flood", () => {
+  const rl = new RateLimiter({ capacity: 1, refillPerSecond: 1, maxKeys: 4 });
+  for (let i = 0; i < 1000; i++) { rl.allow(`key${i}`); assert.ok(rl.size <= 4, `size ${rl.size} > maxKeys 4`); }
+  assert.equal(rl.size, 4);
+});
+
+test("rate limiter invalid cost never mints tokens", () => {
+  const rl = new RateLimiter({ capacity: 1, refillPerSecond: 0 });
+  assert.equal(rl.allow("k", -100), false);
+  assert.equal(rl.allow("k", NaN), false);
+  assert.equal(rl.allow("k"), true);
+  assert.equal(rl.allow("k"), false);
 });
 
 test("validation helpers reject bad input", () => {

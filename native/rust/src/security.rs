@@ -17,8 +17,7 @@ struct Bucket {
 /// Token-bucket rate limiter per key (IP, tenant, API key, enrollment token…).
 /// Strictly bounded: when full, idle (>1h) buckets are pruned first, then the
 /// least-recently-updated bucket is evicted — the map never exceeds max_keys.
-/// (The TypeScript version can grow past max_keys if nothing is idle; native
-/// closes that memory-exhaustion hole. Evicting a bucket resets that key to a
+/// (TypeScript matches this bound since v0.2.1. Evicting a bucket resets that key to a
 /// full bucket, same as the TS prune path.)
 #[derive(Debug, Clone)]
 pub struct RateLimiter {
@@ -44,6 +43,8 @@ impl RateLimiter {
 
     /// Deterministic-clock variant (tests, replay, agents with own clock).
     pub fn allow_at(&mut self, key: &str, cost: f64, now_ms: i64) -> bool {
+        if !cost.is_finite() || cost <= 0.0 || !self.capacity.is_finite() || self.capacity <= 0.0
+            || !self.refill_per_second.is_finite() || self.refill_per_second < 0.0 { return false; }
         // Single hash lookup on the hot path; allocation only for new keys.
         if let Some(b) = self.buckets.get_mut(key) {
             return Self::step(b, self.capacity, self.refill_per_second, cost, now_ms);
@@ -331,6 +332,15 @@ mod tests {
             rl.allow_at(&format!("key{i}"), 1.0, i as i64);
             assert!(rl.size() <= 4, "size {} exceeded bound", rl.size());
         }
+    }
+
+    #[test]
+    fn rate_limiter_invalid_cost_never_mints_tokens() {
+        let mut rl = RateLimiter::new(1.0, 0.0);
+        assert!(!rl.allow_at("k", -100.0, 0));
+        assert!(!rl.allow_at("k", f64::NAN, 0));
+        assert!(rl.allow_at("k", 1.0, 0));
+        assert!(!rl.allow_at("k", 1.0, 0));
     }
 
     #[test]
