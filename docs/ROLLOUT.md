@@ -65,3 +65,16 @@ per app before calling it done:
 - [ ] Verified live through a public hostname (tunnel or domain), not just LAN.
 - [ ] One-click installer standard unchanged: operator installs, opens GUI,
       creates first account — public exposure is config, not extra steps.
+
+## Rollout status (2026-12-21 evening)
+
+| App | Engine | State |
+|---|---|---|
+| Eyeofhorus | 0.1.0 TS pin | Integrated (adapter); v0.28.0 release pending owner approval tap. Native: no Node binding yet — adopt cache/redact where measured once binding exists. |
+| NexusRMM | 0.1.0 TS pin | Integrated (adapter, PR #65 merged); v0.1.29 release publish pending owner go-ahead. Native: same binding caveat; media pipeline separate. |
+| LightNas | 0.1.0 TS pin | Integrated, PR #725 (create-jobs BoundedPipeline). |
+| ReForge | **0.2.0 native Go** | Integrated, PR #143 merged: dashboard inventory NovaCache (5s TTL), health stats. Login lockout kept (stricter). |
+| NovaCloud | **0.2.0 TS** | Integrated, PR #20 merged: login RateLimiter (10 burst/IP+account, 1 per 90s), health stats. |
+| HorusSupport | **0.2.0 TS** | Integrated, PR #1 merged: write RateLimiter (60 burst/IP, 1/s), health stats. API auth layer still missing — larger gap, documented in-repo. |
+| CyveraxNexusCRM | — | Assessed, PR #1 merged (docs only): frontend-only, mock data, no backend. Integration deferred until a real API/data layer exists; plan recorded in-repo. |
+| Nexus Workspace / NovaNexus | — | **Excluded permanently** (own engine). |
