@@ -1,0 +1,183 @@
+package nova
+
+// Nova Engine handshake / capability negotiation (v0.3.2) — Go mirror of
+// src/handshake.ts. Semantics identical in TS/Go/Rust/C and pinned by
+// ../../conformance/vectors.json, asserted in all four test suites.
+//
+// A host adapter negotiates before trusting a pinned engine copy: major
+// version must match, the host minimum must not be newer than the
+// engine, and every required capability must be implemented. Unknown
+// names and known-but-not-implemented names (media.audio,
+// media.clipboard, media.hardware_encode, feed/YARA/signature-DB seams)
+// fail closed with distinct reasons. Proprietary; see ../../LICENSE.
+// Not for Nexus Workspace/NovaNexus.
+
+// EngineCapabilities is the canonical implemented set, in canonical
+// order: negotiated sets are reported in this order.
+var EngineCapabilities = []string{
+	"core.pipeline",
+	"core.cache",
+	"core.scheduler",
+	"core.resilience",
+	"core.observability",
+	"core.network",
+	"core.updates",
+	"core.licensing",
+	"core.smart",
+	"core.rate_limit",
+	"media.video",
+	"media.adaptive_bitrate",
+	"media.frame_pacing",
+	"media.turn_credentials",
+	"media.signaling_validation",
+	"security.lockout",
+	"security.audit_chain",
+	"security.tokens",
+	"security.ioc_matcher",
+	"security.scanners",
+	"security.watermark",
+	"security.redaction",
+}
+
+// EngineNotImplementedCapabilities are known names the engine does not
+// implement. Requiring one fails with capability_not_implemented.
+// Audio/clipboard stay here until implemented and proven on a real
+// machine; feeds/YARA/signature databases are host-loaded seams.
+var EngineNotImplementedCapabilities = []string{
+	"media.audio",
+	"media.clipboard",
+	"media.hardware_encode",
+	"security.threat_intel_feeds",
+	"security.yara",
+	"security.signature_databases",
+}
+
+// MaxRequiredCapabilities bounds a handshake request fail-closed.
+const MaxRequiredCapabilities = 64
+
+// HandshakeRequest is what a host adapter asks for at startup.
+type HandshakeRequest struct {
+	// MinVersion is "MAJOR.MINOR.PATCH"; "" accepts any version of the
+	// engine major. Major must match exactly; minimum must not be newer
+	// than the engine.
+	MinVersion string
+	// RequiredCapabilities must all be implemented.
+	RequiredCapabilities []string
+}
+
+// HandshakeResult reports the outcome. EngineVersion is always the
+// version actually loaded, even on failure, so a host can log its pin.
+type HandshakeResult struct {
+	OK                     bool     `json:"ok"`
+	Reason                 string   `json:"reason"`
+	EngineVersion          string   `json:"engineVersion"`
+	NegotiatedCapabilities []string `json:"negotiatedCapabilities"`
+	OffendingCapability    string   `json:"offendingCapability,omitempty"`
+}
+
+func parseEngineVersion(v string) (major, minor, patch int, ok bool) {
+	parts := 0
+	cur := 0
+	digits := 0
+	vals := [3]int{}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c == '.' {
+			if digits == 0 || parts >= 2 {
+				return 0, 0, 0, false
+			}
+			vals[parts] = cur
+			parts++
+			cur, digits = 0, 0
+			continue
+		}
+		if c < '0' || c > '9' {
+			return 0, 0, 0, false
+		}
+		digits++
+		if digits > 9 {
+			return 0, 0, 0, false
+		}
+		cur = cur*10 + int(c-'0')
+	}
+	if digits == 0 || parts != 2 {
+		return 0, 0, 0, false
+	}
+	vals[2] = cur
+	return vals[0], vals[1], vals[2], true
+}
+
+// NegotiateHandshake fails closed on a malformed version request, major
+// mismatch, a minimum newer than the engine, an oversized requirement
+// list, an unknown required capability, or a not-implemented one. It
+// never grants a capability the engine does not implement.
+func NegotiateHandshake(req HandshakeRequest) HandshakeResult {
+	fail := func(reason, offending string) HandshakeResult {
+		return HandshakeResult{OK: false, Reason: reason, EngineVersion: Version,
+			NegotiatedCapabilities: []string{}, OffendingCapability: offending}
+	}
+	eMajor, eMinor, ePatch, _ := parseEngineVersion(Version)
+	if req.MinVersion != "" {
+		major, minor, patch, ok := parseEngineVersion(req.MinVersion)
+		if !ok {
+			return fail("invalid_version_request", "")
+		}
+		if major != eMajor {
+			return fail("version_major_mismatch", "")
+		}
+		if minor > eMinor || (minor == eMinor && patch > ePatch) {
+			return fail("engine_too_old", "")
+		}
+	}
+	if len(req.RequiredCapabilities) > MaxRequiredCapabilities {
+		return fail("too_many_required_capabilities", "")
+	}
+	implemented := make(map[string]bool, len(EngineCapabilities))
+	for _, c := range EngineCapabilities {
+		implemented[c] = true
+	}
+	notImplemented := make(map[string]bool, len(EngineNotImplementedCapabilities))
+	for _, c := range EngineNotImplementedCapabilities {
+		notImplemented[c] = true
+	}
+	granted := map[string]bool{}
+	for _, cap := range req.RequiredCapabilities {
+		if cap == "" || len(cap) > 128 {
+			return fail("unknown_required_capability", cap)
+		}
+		if notImplemented[cap] {
+			return fail("capability_not_implemented", cap)
+		}
+		if !implemented[cap] {
+			return fail("unknown_required_capability", cap)
+		}
+		granted[cap] = true
+	}
+	negotiated := []string{}
+	for _, c := range EngineCapabilities {
+		if granted[c] {
+			negotiated = append(negotiated, c)
+		}
+	}
+	return HandshakeResult{OK: true, Reason: "ok", EngineVersion: Version,
+		NegotiatedCapabilities: negotiated}
+}
+
+// EngineHello is the startup hello a host logs/surfaces verbatim: exact
+// version plus implemented and not-implemented capability lists.
+// Audio/clipboard appear only under NotImplemented.
+type EngineHello struct {
+	Engine         string   `json:"engine"`
+	Version        string   `json:"version"`
+	Capabilities   []string `json:"capabilities"`
+	NotImplemented []string `json:"notImplemented"`
+}
+
+func Hello() EngineHello {
+	return EngineHello{
+		Engine:         "nova-engine",
+		Version:        Version,
+		Capabilities:   append([]string{}, EngineCapabilities...),
+		NotImplemented: append([]string{}, EngineNotImplementedCapabilities...),
+	}
+}

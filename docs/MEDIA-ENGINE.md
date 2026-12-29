@@ -1,4 +1,4 @@
-# Nova Media Engine (Nova Engine module, v0.3.1)
+# Nova Media Engine (Nova Engine module, v0.3.2)
 
 Gustavo's direction (2026-12-29): build the media engine from scratch,
 all of it; reuse the building blocks from Nexus Workspace/NovaNexus media
@@ -72,3 +72,10 @@ consent/audit wrap every stage (host session helper + server audit)
   math is unit-tested in TS/Go/Rust/C; that is not a screen proof.
 - Not full production. Agents unsigned/un-notarized in consuming apps;
   own CA is internal trust only.
+- **Handshake (v0.3.2):** `media.audio`, `media.clipboard` and
+  `media.hardware_encode` are known-but-not-implemented capabilities —
+  a host requiring any of them fails negotiation with
+  `capability_not_implemented` in TS/Go/Rust/C. Implemented media
+  capabilities are `media.video`, `media.adaptive_bitrate`,
+  `media.frame_pacing`, `media.turn_credentials` and
+  `media.signaling_validation` (`docs/PIN-MANIFEST.md`).

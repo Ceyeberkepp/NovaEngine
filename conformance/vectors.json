@@ -1,0 +1,379 @@
+{
+  "aimd": [
+    {
+      "expectedKbps": 1750,
+      "loss": 0.2,
+      "maxKbps": 8000,
+      "minKbps": 300,
+      "targetKbps": 2500
+    },
+    {
+      "expectedKbps": 1925,
+      "loss": 0.0,
+      "maxKbps": 8000,
+      "minKbps": 300,
+      "targetKbps": 1750
+    },
+    {
+      "expectedKbps": 2125,
+      "loss": 0.05,
+      "maxKbps": 8000,
+      "minKbps": 300,
+      "targetKbps": 2500
+    },
+    {
+      "expectedKbps": 2500,
+      "loss": 0.01,
+      "maxKbps": 8000,
+      "minKbps": 300,
+      "targetKbps": 2500
+    },
+    {
+      "expectedKbps": 300,
+      "loss": 0.9,
+      "maxKbps": 8000,
+      "minKbps": 300,
+      "targetKbps": 300
+    },
+    {
+      "expectedKbps": 8000,
+      "loss": 0.0,
+      "maxKbps": 8000,
+      "minKbps": 300,
+      "targetKbps": 7900
+    }
+  ],
+  "auditChain": {
+    "action": "login.failed",
+    "actor": "admin",
+    "details": "device-01",
+    "expectedHash": "0b36c16b8af95d7e942679e01a85fe5ff4838e9e4d67971baac95e7490cadc3a",
+    "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "seq": 1,
+    "tsMs": 1700000000000
+  },
+  "capabilities": [
+    "core.pipeline",
+    "core.cache",
+    "core.scheduler",
+    "core.resilience",
+    "core.observability",
+    "core.network",
+    "core.updates",
+    "core.licensing",
+    "core.smart",
+    "core.rate_limit",
+    "media.video",
+    "media.adaptive_bitrate",
+    "media.frame_pacing",
+    "media.turn_credentials",
+    "media.signaling_validation",
+    "security.lockout",
+    "security.audit_chain",
+    "security.tokens",
+    "security.ioc_matcher",
+    "security.scanners",
+    "security.watermark",
+    "security.redaction"
+  ],
+  "engineVersion": "0.3.2",
+  "fixture": "nova-engine-conformance",
+  "fixtureVersion": 1,
+  "geometry": [
+    {
+      "h": 2160,
+      "maxWidth": 1920,
+      "outH": 1080,
+      "outW": 1920,
+      "w": 3840
+    },
+    {
+      "h": 767,
+      "maxWidth": 1920,
+      "outH": 766,
+      "outW": 1364,
+      "w": 1365
+    },
+    {
+      "h": 600,
+      "maxWidth": 1920,
+      "outH": 600,
+      "outW": 800,
+      "w": 800
+    },
+    {
+      "h": 1440,
+      "maxWidth": 1280,
+      "outH": 720,
+      "outW": 1280,
+      "w": 2560
+    },
+    {
+      "h": 100,
+      "maxWidth": 1920,
+      "outH": 0,
+      "outW": 0,
+      "w": 20000
+    },
+    {
+      "h": 600,
+      "maxWidth": 1920,
+      "outH": 0,
+      "outW": 0,
+      "w": 0
+    }
+  ],
+  "handshake": [
+    {
+      "minVersion": "0.3.2",
+      "negotiated": [
+        "core.pipeline",
+        "media.video"
+      ],
+      "ok": true,
+      "reason": "ok",
+      "required": [
+        "media.video",
+        "core.pipeline"
+      ]
+    },
+    {
+      "minVersion": "0.3.0",
+      "negotiated": [],
+      "ok": true,
+      "reason": "ok",
+      "required": []
+    },
+    {
+      "minVersion": null,
+      "negotiated": [
+        "security.lockout"
+      ],
+      "ok": true,
+      "reason": "ok",
+      "required": [
+        "security.lockout",
+        "security.lockout"
+      ]
+    },
+    {
+      "minVersion": "1.0.0",
+      "negotiated": [],
+      "ok": false,
+      "reason": "version_major_mismatch",
+      "required": []
+    },
+    {
+      "minVersion": "0.3.3",
+      "negotiated": [],
+      "ok": false,
+      "reason": "engine_too_old",
+      "required": []
+    },
+    {
+      "minVersion": "0.4.0",
+      "negotiated": [],
+      "ok": false,
+      "reason": "engine_too_old",
+      "required": []
+    },
+    {
+      "minVersion": "0.3",
+      "negotiated": [],
+      "ok": false,
+      "reason": "invalid_version_request",
+      "required": []
+    },
+    {
+      "minVersion": "v0.3.2",
+      "negotiated": [],
+      "ok": false,
+      "reason": "invalid_version_request",
+      "required": []
+    },
+    {
+      "minVersion": "0.3.2",
+      "negotiated": [],
+      "offending": "media.audio",
+      "ok": false,
+      "reason": "capability_not_implemented",
+      "required": [
+        "media.audio"
+      ]
+    },
+    {
+      "minVersion": "0.3.2",
+      "negotiated": [],
+      "offending": "media.clipboard",
+      "ok": false,
+      "reason": "capability_not_implemented",
+      "required": [
+        "media.clipboard"
+      ]
+    },
+    {
+      "minVersion": "0.3.2",
+      "negotiated": [],
+      "offending": "media.hardware_encode",
+      "ok": false,
+      "reason": "capability_not_implemented",
+      "required": [
+        "media.hardware_encode"
+      ]
+    },
+    {
+      "minVersion": "0.3.2",
+      "negotiated": [],
+      "offending": "core.teleport",
+      "ok": false,
+      "reason": "unknown_required_capability",
+      "required": [
+        "core.teleport"
+      ]
+    },
+    {
+      "minVersion": "0.3.2",
+      "negotiated": [],
+      "ok": false,
+      "reason": "unknown_required_capability",
+      "required": [
+        ""
+      ]
+    }
+  ],
+  "lockout": {
+    "baseLockMs": 1000,
+    "failureWindowMs": 5000,
+    "maxFailures": 3,
+    "maxLockMs": 10000,
+    "steps": [
+      {
+        "failures": 1,
+        "locked": false,
+        "nowMs": 0,
+        "retryAfterMs": 0
+      },
+      {
+        "failures": 2,
+        "locked": false,
+        "nowMs": 100,
+        "retryAfterMs": 0
+      },
+      {
+        "failures": 3,
+        "locked": true,
+        "nowMs": 200,
+        "retryAfterMs": 1000
+      },
+      {
+        "failures": 3,
+        "locked": true,
+        "nowMs": 500,
+        "retryAfterMs": 700
+      },
+      {
+        "failures": 4,
+        "locked": true,
+        "nowMs": 1300,
+        "retryAfterMs": 2000
+      }
+    ]
+  },
+  "lossFraction": [
+    {
+      "curLost": 10,
+      "curReceived": 190,
+      "expected": 0.1,
+      "prevLost": 0,
+      "prevReceived": 100
+    },
+    {
+      "curLost": 25,
+      "curReceived": 75,
+      "expected": 0.25,
+      "prevLost": 0,
+      "prevReceived": 0
+    },
+    {
+      "curLost": 5,
+      "curReceived": 100,
+      "expected": null,
+      "prevLost": 5,
+      "prevReceived": 100
+    },
+    {
+      "curLost": 0,
+      "curReceived": 50,
+      "expected": null,
+      "prevLost": 0,
+      "prevReceived": 100
+    }
+  ],
+  "mediaSeams": {
+    "audioNoConsentValid": false,
+    "audioReason": "audio_not_implemented",
+    "audioValid": {
+      "channels": 2,
+      "codec": "opus",
+      "consent": true,
+      "direction": "host_to_client",
+      "maxBitrateKbps": 128,
+      "sampleRateHz": 48000,
+      "sessionId": "s1"
+    },
+    "clipboardOversizeValid": false,
+    "clipboardReason": "clipboard_not_implemented",
+    "clipboardValid": {
+      "consent": true,
+      "direction": "bidirectional",
+      "format": "text/plain",
+      "maxBytes": 262144,
+      "sessionId": "s1"
+    },
+    "hardwareEncode": false
+  },
+  "notImplementedCapabilities": [
+    "media.audio",
+    "media.clipboard",
+    "media.hardware_encode",
+    "security.threat_intel_feeds",
+    "security.yara",
+    "security.signature_databases"
+  ],
+  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
+  "scaleBgra2x2To1x1": {
+    "expected": [
+      60,
+      70,
+      80,
+      255
+    ],
+    "src": [
+      0,
+      10,
+      20,
+      255,
+      40,
+      50,
+      60,
+      255,
+      80,
+      90,
+      100,
+      255,
+      120,
+      130,
+      140,
+      255
+    ]
+  },
+  "scannerBounds": {
+    "maxClipboardBytes": 262144,
+    "maxFrameBytes": 268435456,
+    "maxFrameDimension": 16384,
+    "maxScanBytes": 67108864,
+    "pattern": "EVIL-PATTERN",
+    "patternHaystack": "hello EVIL-PATTERN world",
+    "patternOffset": 6
+  }
+}

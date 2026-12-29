@@ -1,4 +1,4 @@
-# Nova Security Engine (Nova Engine module, v0.3.1)
+# Nova Security Engine (Nova Engine module, v0.3.2)
 
 Gustavo's direction (2026-12-29): Nova Engine "should be a media engine
 a security engine does all". This module consolidates the directed
@@ -50,3 +50,11 @@ canonical string as TS/Go, so chains verify across languages.
   customer machine is fully copy-proof.
 - Not full production; consuming apps carry their own signing/hosting
   gaps. Proprietary, not open source (`LICENSE`).
+- **Handshake (v0.3.2):** `security.threat_intel_feeds`,
+  `security.yara` and `security.signature_databases` are
+  known-but-not-implemented capabilities — requiring one fails
+  negotiation with `capability_not_implemented`, so no host mistakes a
+  seam for a shipped feature. Implemented security capabilities:
+  `security.lockout`, `security.audit_chain`, `security.tokens`,
+  `security.ioc_matcher`, `security.scanners`, `security.watermark`,
+  `security.redaction` (`docs/PIN-MANIFEST.md`).

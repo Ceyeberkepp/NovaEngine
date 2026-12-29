@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.3.1"; }
+const char *nova_kernel_version(void) { return "0.3.2"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -399,4 +399,133 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
 int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     if (max_bytes == 0) max_bytes = NOVA_MAX_SCAN_BYTES;
     return data_len <= max_bytes;
+}
+
+/* ---- Handshake / capability negotiation (v0.3.2) ----
+ * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
+ * pinned by conformance/vectors.json. Fail closed: major mismatch, a
+ * minimum newer than the engine, an oversized requirement list, an
+ * unknown required capability, or a known-but-not-implemented one
+ * (media.audio / media.clipboard / media.hardware_encode, feed/YARA/
+ * signature-DB seams) all refuse. Never grants an unimplemented
+ * capability. */
+static const char *const nova_capabilities[] = {
+    "core.pipeline", "core.cache", "core.scheduler", "core.resilience",
+    "core.observability", "core.network", "core.updates", "core.licensing",
+    "core.smart", "core.rate_limit",
+    "media.video", "media.adaptive_bitrate", "media.frame_pacing",
+    "media.turn_credentials", "media.signaling_validation",
+    "security.lockout", "security.audit_chain", "security.tokens",
+    "security.ioc_matcher", "security.scanners", "security.watermark",
+    "security.redaction",
+};
+static const char *const nova_not_implemented_capabilities[] = {
+    "media.audio", "media.clipboard", "media.hardware_encode",
+    "security.threat_intel_feeds", "security.yara",
+    "security.signature_databases",
+};
+
+size_t nova_capability_count(void) {
+    return sizeof(nova_capabilities) / sizeof(nova_capabilities[0]);
+}
+const char *nova_capability_name(size_t index) {
+    return index < nova_capability_count() ? nova_capabilities[index] : NULL;
+}
+size_t nova_not_implemented_capability_count(void) {
+    return sizeof(nova_not_implemented_capabilities) /
+           sizeof(nova_not_implemented_capabilities[0]);
+}
+const char *nova_not_implemented_capability_name(size_t index) {
+    return index < nova_not_implemented_capability_count()
+               ? nova_not_implemented_capabilities[index]
+               : NULL;
+}
+
+static int nova_parse_version(const char *v, long out[3]) {
+    if (!v) return 0;
+    int part = 0, digits = 0;
+    long cur = 0;
+    for (const char *p = v;; p++) {
+        if (*p == '.' || *p == '\0') {
+            if (digits == 0) return 0;
+            if (*p == '.' && part >= 2) return 0;
+            if (*p == '\0' && part != 2) return 0;
+            out[part++] = cur;
+            cur = 0;
+            digits = 0;
+            if (*p == '\0') return 1;
+            continue;
+        }
+        if (*p < '0' || *p > '9') return 0;
+        if (++digits > 9) return 0;
+        cur = cur * 10 + (*p - '0');
+    }
+}
+
+static void nova_copy_reason(char *out, size_t out_cap, const char *reason) {
+    if (!out || out_cap == 0) return;
+    size_t n = strlen(reason);
+    if (n >= out_cap) n = out_cap - 1;
+    memcpy(out, reason, n);
+    out[n] = '\0';
+}
+
+int nova_negotiate_handshake(const char *min_version,
+                             const char *const *required,
+                             size_t required_count,
+                             char *reason_out, size_t reason_out_cap,
+                             const char **offending_out) {
+    if (offending_out) *offending_out = NULL;
+    long engine[3];
+    nova_parse_version(nova_kernel_version(), engine);
+    if (min_version) {
+        long min[3];
+        if (!nova_parse_version(min_version, min)) {
+            nova_copy_reason(reason_out, reason_out_cap, "invalid_version_request");
+            return 0;
+        }
+        if (min[0] != engine[0]) {
+            nova_copy_reason(reason_out, reason_out_cap, "version_major_mismatch");
+            return 0;
+        }
+        if (min[1] > engine[1] || (min[1] == engine[1] && min[2] > engine[2])) {
+            nova_copy_reason(reason_out, reason_out_cap, "engine_too_old");
+            return 0;
+        }
+    }
+    if (required_count > NOVA_MAX_REQUIRED_CAPABILITIES) {
+        nova_copy_reason(reason_out, reason_out_cap, "too_many_required_capabilities");
+        return 0;
+    }
+    if (required_count > 0 && !required) {
+        nova_copy_reason(reason_out, reason_out_cap, "unknown_required_capability");
+        return 0;
+    }
+    for (size_t i = 0; i < required_count; i++) {
+        const char *cap = required[i];
+        size_t len = cap ? strlen(cap) : 0;
+        if (!cap || len == 0 || len > 128) {
+            nova_copy_reason(reason_out, reason_out_cap, "unknown_required_capability");
+            if (offending_out) *offending_out = cap;
+            return 0;
+        }
+        for (size_t j = 0; j < nova_not_implemented_capability_count(); j++) {
+            if (strcmp(cap, nova_not_implemented_capabilities[j]) == 0) {
+                nova_copy_reason(reason_out, reason_out_cap, "capability_not_implemented");
+                if (offending_out) *offending_out = cap;
+                return 0;
+            }
+        }
+        int found = 0;
+        for (size_t j = 0; j < nova_capability_count(); j++) {
+            if (strcmp(cap, nova_capabilities[j]) == 0) { found = 1; break; }
+        }
+        if (!found) {
+            nova_copy_reason(reason_out, reason_out_cap, "unknown_required_capability");
+            if (offending_out) *offending_out = cap;
+            return 0;
+        }
+    }
+    nova_copy_reason(reason_out, reason_out_cap, "ok");
+    return 1;
 }

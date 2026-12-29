@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.3.2 — 2026-12-29
+Handshake/conformance + pin manifest. Additive, API-stable — no v0.3.1
+interface changed; Nexus Workspace/NovaNexus remains excluded/untouched
+(its media blocks are the patterns reused).
+
+- Version/capability handshake (TS `negotiateHandshake`/`engineHello`,
+  Go `NegotiateHandshake`/`Hello`, Rust
+  `negotiate_handshake`/`engine_hello`, C `nova_negotiate_handshake` +
+  capability tables): a host adapter proves its pinned copy at startup.
+  Fail-closed, identical reasons in all four languages:
+  `invalid_version_request`, `version_major_mismatch`, `engine_too_old`,
+  `too_many_required_capabilities` (bound 64),
+  `unknown_required_capability`, `capability_not_implemented`.
+  Negotiated sets are canonical-order, de-duplicated; the result always
+  carries the exact engine version actually loaded.
+- Honest seams in the negotiated set: `media.audio`, `media.clipboard`,
+  `media.hardware_encode`, `security.threat_intel_feeds`,
+  `security.yara` and `security.signature_databases` are
+  known-but-not-implemented — requiring one refuses, never grants.
+  Audio/clipboard request validation (v0.3.1) is unchanged and still
+  returns `audio_not_implemented`/`clipboard_not_implemented`.
+- Cross-language conformance: `conformance/vectors.json`
+  (fixtureVersion 1) asserted identically by the TS, Go, Rust and C
+  suites — handshake, geometry/scale, AIMD, loss math, lockout,
+  audit-chain hash, scanner bounds/pattern, media seams. Stated kernel
+  limits: the C kernel has no SHA-256/RTCStats step, so audit-chain and
+  loss vectors are asserted in TS/Go/Rust and C asserts every step it
+  implements.
+- Docs: `docs/PIN-MANIFEST.md` — exact per-language pins (TS `0.3.2`,
+  Go vendored copy at the merge commit or `native/go/v0.3.2`
+  subdirectory tag, Rust git rev, C vendored kernel), SHA-256 source
+  checksums, and the app re-pin order: NexusRMM media swap first
+  (`docs/RMM-MEDIA-SWAP.md`), then Eyeofhorus, NexusRMM TS, Nexus CRM,
+  NovaMDM (when directed), HorusSupport, NovaCloud/Nova Horizon,
+  LightNas/ReForge. One app at a time, adapter-only diffs.
+- Tests: TS 57, Go vet+test, Rust 28 unit + 5 conformance, C kernel
+  (incl. conformance) — all passing. Honest limits unchanged: capture
+  UNVERIFIED on a real machine, audio/clipboard/hardware-encode not
+  implemented, feeds/YARA/signature DBs host-loaded seams, native not
+  bound into Node hosts, not full production. No tag/release object
+  yet (connector has no tag tool); apps re-pin to 0.3.2 deliberately.
+
 ## 0.3.1 — 2026-12-29
 Media/security depth + pinning prep. Additive, API-stable — no v0.3.0
 interface changed (Rust `scan` gains a checked sibling, see below);

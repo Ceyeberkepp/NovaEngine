@@ -136,6 +136,28 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
  * error by the caller, never as clean. */
 int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
+/* ---- Handshake / capability negotiation (v0.3.2) ----
+ * Mirror of src/handshake.ts (identical TS/Go/Rust/C semantics, pinned
+ * by conformance/vectors.json). A host negotiates before trusting a
+ * pinned engine copy; every failure is fail-closed. Audio/clipboard are
+ * known-but-not-implemented: requiring them refuses with
+ * "capability_not_implemented", never a silent grant. */
+#define NOVA_MAX_REQUIRED_CAPABILITIES 64
+size_t nova_capability_count(void);
+const char *nova_capability_name(size_t index); /* NULL out of range */
+size_t nova_not_implemented_capability_count(void);
+const char *nova_not_implemented_capability_name(size_t index);
+/* min_version: "MAJOR.MINOR.PATCH" or NULL for any version of this
+ * major. required: array of capability name strings (may be NULL when
+ * required_count is 0). Returns 1 on ok, 0 on refusal; reason_out (may
+ * be NULL) receives the same reason string as TS/Go/Rust, and
+ * *offending_out (may be NULL) the offending capability or NULL. */
+int nova_negotiate_handshake(const char *min_version,
+                             const char *const *required,
+                             size_t required_count,
+                             char *reason_out, size_t reason_out_cap,
+                             const char **offending_out);
+
 const char *nova_kernel_version(void);
 
 #ifdef __cplusplus
