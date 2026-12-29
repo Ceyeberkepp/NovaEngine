@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.3.0"; }
+const char *nova_kernel_version(void) { return "0.3.1"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -260,8 +260,10 @@ long nova_redact_secrets(const char *in, char *out, size_t out_cap) {
 /* ---- Nova Media Engine kernel steps (v0.3.0) ---- */
 
 int nova_scaled_geometry(int w, int h, int max_width, int *out_w, int *out_h) {
-    if (w <= 0 || h <= 0 || !out_w || !out_h) return -1;
+    if (w <= 0 || h <= 0 || w > NOVA_MAX_FRAME_DIMENSION ||
+        h > NOVA_MAX_FRAME_DIMENSION || !out_w || !out_h) return -1;
     if (max_width <= 0) max_width = 1920;
+    if (max_width > NOVA_MAX_FRAME_DIMENSION) max_width = NOVA_MAX_FRAME_DIMENSION;
     int ow = w, oh = h;
     if (w > max_width) {
         ow = max_width;
@@ -278,18 +280,22 @@ int nova_scaled_geometry(int w, int h, int max_width, int *out_w, int *out_h) {
 
 int nova_scale_bgra(const unsigned char *src, int src_w, int src_h,
                     unsigned char *dst, int dst_w, int dst_h) {
-    if (!src || !dst || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) return -1;
+    if (!src || !dst || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 ||
+        src_w > NOVA_MAX_FRAME_DIMENSION || src_h > NOVA_MAX_FRAME_DIMENSION ||
+        dst_w > NOVA_MAX_FRAME_DIMENSION || dst_h > NOVA_MAX_FRAME_DIMENSION ||
+        (int64_t)src_w * src_h * 4 > (int64_t)NOVA_MAX_FRAME_BYTES ||
+        (int64_t)dst_w * dst_h * 4 > (int64_t)NOVA_MAX_FRAME_BYTES) return -1;
     if (dst_w == src_w && dst_h == src_h) {
         memcpy(dst, src, (size_t)src_w * (size_t)src_h * 4);
         return 0;
     }
     for (int y = 0; y < dst_h; y++) {
-        int y0 = y * src_h / dst_h;
-        int y1 = (y + 1) * src_h / dst_h;
+        int y0 = (int)((int64_t)y * src_h / dst_h);
+        int y1 = (int)(((int64_t)y + 1) * src_h / dst_h);
         if (y1 <= y0) y1 = y0 + 1;
         for (int x = 0; x < dst_w; x++) {
-            int x0 = x * src_w / dst_w;
-            int x1 = (x + 1) * src_w / dst_w;
+            int x0 = (int)((int64_t)x * src_w / dst_w);
+            int x1 = (int)(((int64_t)x + 1) * src_w / dst_w);
             if (x1 <= x0) x1 = x0 + 1;
             uint64_t b = 0, g = 0, r = 0, a = 0, n = 0;
             for (int sy = y0; sy < y1; sy++) {
@@ -371,4 +377,26 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
             return (long)i;
     }
     return -1;
+}
+
+int nova_validate_audio_request(int consent, int direction, int sample_rate_hz,
+                                int channels, int max_bitrate_kbps) {
+    if (consent != 1) return 0;
+    if (direction != 0 && direction != 1) return 0;
+    if (sample_rate_hz != 8000 && sample_rate_hz != 16000 &&
+        sample_rate_hz != 24000 && sample_rate_hz != 44100 &&
+        sample_rate_hz != 48000) return 0;
+    if (channels != 1 && channels != 2) return 0;
+    return max_bitrate_kbps >= 16 && max_bitrate_kbps <= 256;
+}
+
+int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
+    if (consent != 1) return 0;
+    if (direction < 0 || direction > 2) return 0;
+    return max_bytes >= 1 && max_bytes <= NOVA_MAX_CLIPBOARD_BYTES;
+}
+
+int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
+    if (max_bytes == 0) max_bytes = NOVA_MAX_SCAN_BYTES;
+    return data_len <= max_bytes;
 }

@@ -64,3 +64,44 @@ import { RateLimiter, validate, redactSecrets } from "../dist/index.js";
   ms = performance.now() - t0;
   console.log(`redactSecrets ops=50,000: ${ms.toFixed(1)}ms, ${fmt(50_000/(ms/1000))} ops/s`);
 }
+
+// ---- media + security engine (v0.3.1) ----
+import { scaleBGRA, scaledGeometry, BitrateController, LockoutGuard, IocMatcher,
+  BytePatternScanner, AuditHashChain } from "../dist/index.js";
+{
+  // 1920x1080 BGRA -> 1280x720 box downscale (the RMM remote hot path shape)
+  const src = new Uint8Array(1920 * 1080 * 4);
+  for (let i = 0; i < src.length; i += 4096) src[i] = i & 0xff;
+  const dst = scaledGeometry(1920, 1080, 1280);
+  let t0 = performance.now(); const frames = 30;
+  for (let i = 0; i < frames; i++) scaleBGRA(src, 1920, 1080, dst);
+  let ms = performance.now() - t0;
+  console.log(`media scaleBGRA 1920x1080->${dst.width}x${dst.height} frames=${frames}: ${ms.toFixed(1)}ms, ${(frames/(ms/1000)).toFixed(1)} frames/s`);
+  const bc = new BitrateController(2500, 300, 8000);
+  t0 = performance.now();
+  for (let i = 0; i < 200_000; i++) bc.onLossFraction(0.05, i * 6000);
+  ms = performance.now() - t0;
+  console.log(`media AIMD onLossFraction ops=200,000: ${ms.toFixed(1)}ms, ${fmt(200_000/(ms/1000))} ops/s`);
+  const g = new LockoutGuard({});
+  t0 = performance.now();
+  for (let i = 0; i < 100_000; i++) g.check(`user${i % 1000}`, i);
+  ms = performance.now() - t0;
+  console.log(`security lockout check ops=100,000: ${ms.toFixed(1)}ms, ${fmt(100_000/(ms/1000))} ops/s`);
+  const ioc = new IocMatcher({});
+  for (let i = 0; i < 10_000; i++) ioc.add("domain", `evil${i}.example`, "bench");
+  t0 = performance.now(); let hits = 0;
+  for (let i = 0; i < 100_000; i++) if (ioc.match("domain", `cdn.evil${i % 10000}.example`)) hits++;
+  ms = performance.now() - t0;
+  console.log(`security IOC match (10k indicators) ops=100,000 hits=${fmt(hits)}: ${ms.toFixed(1)}ms, ${fmt(100_000/(ms/1000))} ops/s`);
+  const ps = new BytePatternScanner([{ id: "p1", pattern: "EVIL-PATTERN" }]);
+  const blob = Buffer.alloc(1024 * 1024, 0x61);
+  t0 = performance.now();
+  for (let i = 0; i < 50; i++) ps.scan(blob);
+  ms = performance.now() - t0;
+  console.log(`security byte-pattern scan 1MiB x50: ${ms.toFixed(1)}ms, ${(50/(ms/1000)).toFixed(1)} MiB/s`);
+  const chain = new AuditHashChain({});
+  t0 = performance.now();
+  for (let i = 0; i < 20_000; i++) chain.append("op", "login", "device 1", i);
+  ms = performance.now() - t0;
+  console.log(`security audit append ops=20,000 verify=${chain.verify()}: ${ms.toFixed(1)}ms, ${fmt(20_000/(ms/1000))} ops/s`);
+}

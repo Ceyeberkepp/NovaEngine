@@ -155,7 +155,75 @@ func TestIocAndScanners(t *testing.T) {
 	if !VerifyWatermark("secret", "licensee-1", wm) || VerifyWatermark("secret", "licensee-2", wm) {
 		t.Fatal("watermark verify wrong")
 	}
-	if Version != "0.3.0" {
+	if Version != "0.3.1" {
 		t.Fatalf("version = %s", Version)
+	}
+}
+
+func TestV031FrameBoundsAndSeamValidation(t *testing.T) {
+	if got := ScaledGeometry(20000, 100, 1920); got != (Geometry{}) {
+		t.Fatalf("oversize geometry = %+v", got)
+	}
+	src := make([]byte, 16)
+	if _, err := ScaleBGRA(src, 2, 2, Geometry{20000, 2}); err == nil {
+		t.Fatal("oversize destination must error")
+	}
+	audio := AudioChannelRequest{SessionID: "s1", Consent: true, Direction: "host_to_client",
+		Codec: "opus", SampleRateHz: 48000, Channels: 2, MaxBitrateKbps: 128}
+	if !ValidateAudioChannelRequest(audio) {
+		t.Fatal("valid audio request rejected")
+	}
+	audio.Consent = false
+	if ValidateAudioChannelRequest(audio) {
+		t.Fatal("audio without consent accepted")
+	}
+	clip := ClipboardSyncRequest{SessionID: "s1", Consent: true, Direction: "bidirectional",
+		Format: "text/plain", MaxBytes: MaxClipboardBytes}
+	if !ValidateClipboardSyncRequest(clip) {
+		t.Fatal("valid clipboard request rejected")
+	}
+	clip.MaxBytes = MaxClipboardBytes + 1
+	if ValidateClipboardSyncRequest(clip) {
+		t.Fatal("oversize clipboard accepted")
+	}
+	if ReportMediaCapabilities(nil).Audio {
+		t.Fatal("audio claimed implemented")
+	}
+}
+
+func TestV031ScannerHardening(t *testing.T) {
+	data := []byte("hello EVIL-PATTERN world")
+	sum := sha256.Sum256(data)
+	hs := NewHashSignatureScanner(1)
+	if !hs.Add(hex.EncodeToString(sum[:]), "sig-1") || !hs.Add(hex.EncodeToString(sum[:]), "sig-1") {
+		t.Fatal("idempotent duplicate refused")
+	}
+	if hs.Add(hex.EncodeToString(sum[:]), "sig-2") {
+		t.Fatal("conflicting re-attribution accepted")
+	}
+	other := sha256.Sum256([]byte("x"))
+	if hs.Add(hex.EncodeToString(other[:]), "  ") {
+		t.Fatal("blank id accepted")
+	}
+	ps := NewBytePatternScanner(0, 0)
+	pat := []byte("EVIL-PATTERN")
+	if !ps.Add("pat-1", pat) {
+		t.Fatal("pattern add refused")
+	}
+	for i := range pat {
+		pat[i] = 'X'
+	}
+	if hits, err := ps.Scan(data); err != nil || len(hits) != 1 {
+		t.Fatalf("caller mutation changed signature: %v %v", hits, err)
+	}
+	if ps.Add("pat-1", []byte("OTHER")) || ps.Add("pat-2", []byte("EVIL-PATTERN")) || ps.Add("", []byte("X")) {
+		t.Fatal("conflicting/blank pattern accepted")
+	}
+	ps.MaxScanBytes = 4
+	if _, err := ps.Scan(data); err == nil {
+		t.Fatal("oversize scan must error")
+	}
+	if _, errored, clean := ScanWithScannersBounded([]SignatureScanner{hs, ps}, data, 4); len(errored) != 2 || clean {
+		t.Fatal("oversize aggregate must error every scanner, never clean")
 	}
 }

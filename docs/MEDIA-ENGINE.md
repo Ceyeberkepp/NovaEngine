@@ -1,4 +1,4 @@
-# Nova Media Engine (Nova Engine module, v0.3.0)
+# Nova Media Engine (Nova Engine module, v0.3.1)
 
 Gustavo's direction (2026-12-29): build the media engine from scratch,
 all of it; reuse the building blocks from Nexus Workspace/NovaNexus media
@@ -55,10 +55,16 @@ consent/audit wrap every stage (host session helper + server audit)
 
 - **Audio: not implemented** (`audio_not_implemented` in capabilities).
   The seam (`AudioChannel`) exists; WASAPI loopback + Opus needs native
-  capture, consent UX, and real-machine proof.
+  capture, consent UX, and real-machine proof. v0.3.1 fixes the request
+  shape + validation (`AudioChannelRequest`: explicit consent, Opus,
+  8–48 kHz, 1–2 ch, 16–256 kbps) in TS/Go/Rust/C so hosts consent-gate
+  now; a valid request still returns not-implemented.
 - **Clipboard: not implemented** (`clipboard_not_implemented`); file
   transfer is its own signed, consent-gated host feature, not a media
-  channel.
+  channel. v0.3.1 request shape: text/plain only, ≤256 KiB, explicit
+  consent (`ClipboardSyncRequest`).
+- **Frame bounds (v0.3.1):** dimensions >16384 or frames >256 MiB are
+  refused in all four languages instead of forcing giant allocations.
 - **Hardware encode: not claimed** (`hardwareEncode: false`) until a
   native encoder is proven on a real machine.
 - **Capture is UNVERIFIED** in the first consumer until a real Windows

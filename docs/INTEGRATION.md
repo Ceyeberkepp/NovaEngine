@@ -57,6 +57,19 @@ export const proxyConfig = {
 - ⚠️ Licensing decision in ARCHITECTURE.md must land before a public
   GPL-tier build bundles the engine.
 
+## Pinning v0.3.1
+
+- TypeScript: `"@cyverax/nova-engine": "0.3.1"` exact, via the one adapter.
+- Go (`github.com/Ceyeberkepp/NovaEngine/native/go`): vendored copy at the
+  v0.3.1 commit, or a module require — which needs the subdirectory tag
+  `native/go/v0.3.1` for semver (a plain repo tag does not version the
+  submodule); until it exists use the commit pseudo-version and verify
+  `go mod download`. NexusRMM media mapping: `docs/RMM-MEDIA-SWAP.md`.
+- Rust: crate by git rev / path at the same commit. C: vendor
+  `native/c/nova_kernel.{c,h}` at the same commit.
+- No tag/release object exists yet for v0.3.0/v0.3.1 (connector has no
+  tag tool) — pin by exact version string + commit, not by release asset.
+
 ## Verification bar for an integration PR
 
 1. Host test suite green, plus adapter tests for each primitive adopted.

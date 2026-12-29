@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the Nova Engine version this module mirrors.
-const Version = "0.3.0"
+const Version = "0.3.1"
 
 // ---------- BaselineAnomaly (mirrors src/smart.ts) ----------
 

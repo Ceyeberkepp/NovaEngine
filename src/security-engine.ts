@@ -294,20 +294,45 @@ export interface SignatureScanner {
   name: string;
   scan(data: Buffer): Promise<ScanHit[]> | ScanHit[];
 }
-/** Real hash-signature scanner over a host-loaded SHA-256 set (bounded). */
+/** Default scan-size bound (v0.3.1): data larger than this is an ERROR,
+ *  never a silent "clean" and never an unbounded scan. Hosts scanning
+ *  larger artifacts raise it explicitly or chunk with overlap. */
+export const MAX_SCAN_BYTES = 64 * 1024 * 1024;
+function validSignatureId(id: unknown): id is string {
+  return typeof id === "string" && id.trim().length > 0 && id.length <= 256;
+}
+function scanBound(v: number | undefined): number {
+  return Number.isFinite(v) && (v as number) > 0 ? Math.floor(v as number) : MAX_SCAN_BYTES;
+}
+/** Real hash-signature scanner over a host-loaded SHA-256 set (bounded).
+ *  Duplicate rule (v0.3.1): re-adding the same hash+id is idempotent (true,
+ *  even when full); the same hash under a DIFFERENT id is refused (false)
+ *  so a feed reload can never silently re-attribute a signature. Blank ids
+ *  are refused. Oversize data throws — scanWithScanners reports it errored. */
 export class HashSignatureScanner implements SignatureScanner {
   readonly name = "nova-hash-signatures";
   private hashes = new Map<string, string>(); // sha256 -> signature id
-  constructor(signatures: Iterable<{ sha256: string; id: string }> = [], private maxSignatures = 5_000_000) {
+  private readonly maxSignatures: number;
+  readonly maxScanBytes: number;
+  constructor(signatures: Iterable<{ sha256: string; id: string }> = [],
+              opts: number | { maxSignatures?: number; maxScanBytes?: number } = {}) {
+    this.maxSignatures = typeof opts === "number"
+      ? finitePos(opts, 5_000_000) : finitePos(opts.maxSignatures, 5_000_000);
+    this.maxScanBytes = typeof opts === "number" ? MAX_SCAN_BYTES : scanBound(opts.maxScanBytes);
     for (const s of signatures) this.add(s.sha256, s.id);
   }
   add(sha256: string, id: string): boolean {
     const norm = normalizeIndicator("sha256", sha256);
-    if (!norm || this.hashes.size >= this.maxSignatures) return false;
+    if (!norm || !validSignatureId(id)) return false;
+    const existing = this.hashes.get(norm);
+    if (existing !== undefined) return existing === id;
+    if (this.hashes.size >= this.maxSignatures) return false;
     this.hashes.set(norm, id); return true;
   }
   get size(): number { return this.hashes.size; }
   scan(data: Buffer): ScanHit[] {
+    if (data.length > this.maxScanBytes)
+      throw new RangeError(`nova-hash-signatures: ${data.length} bytes exceeds maxScanBytes ${this.maxScanBytes}`);
     const digest = createHash("sha256").update(data).digest("hex");
     const id = this.hashes.get(digest);
     return id ? [{ scanner: this.name, signatureId: id, detail: `sha256 ${digest}` }] : [];
@@ -319,19 +344,38 @@ export class HashSignatureScanner implements SignatureScanner {
 export class BytePatternScanner implements SignatureScanner {
   readonly name = "nova-byte-patterns";
   private patterns: { id: string; bytes: Buffer }[] = [];
+  private byId = new Map<string, Buffer>();
+  private byBytes = new Set<string>(); // latin1 key: exact byte identity
+  readonly maxScanBytes: number;
   constructor(patterns: Iterable<{ id: string; pattern: Buffer | string }> = [],
-    private opts: { maxPatterns?: number; maxPatternBytes?: number } = {}) {
+    private opts: { maxPatterns?: number; maxPatternBytes?: number; maxScanBytes?: number } = {}) {
+    this.maxScanBytes = scanBound(opts.maxScanBytes);
     for (const p of patterns) this.add(p.id, p.pattern);
   }
+  /** Duplicate rule mirrors HashSignatureScanner: same id+bytes idempotent,
+   *  same id with different bytes (or same bytes under another id) refused.
+   *  Pattern bytes are COPIED — later caller mutation cannot change a
+   *  loaded signature. Blank ids refused. */
   add(id: string, pattern: Buffer | string): boolean {
-    const bytes = typeof pattern === "string" ? Buffer.from(pattern, "utf8") : pattern;
+    if (!validSignatureId(id)) return false;
+    const bytes = Buffer.from(typeof pattern === "string" ? Buffer.from(pattern, "utf8") : pattern);
     const maxP = finitePos(this.opts.maxPatterns, 100_000);
     const maxB = finitePos(this.opts.maxPatternBytes, 4096);
-    if (!bytes.length || bytes.length > maxB || this.patterns.length >= maxP) return false;
-    this.patterns.push({ id, bytes }); return true;
+    if (!bytes.length || bytes.length > maxB) return false;
+    const existing = this.byId.get(id);
+    if (existing !== undefined) return existing.equals(bytes);
+    const key = bytes.toString("latin1");
+    if (this.byBytes.has(key)) return false;
+    if (this.patterns.length >= maxP) return false;
+    this.patterns.push({ id, bytes });
+    this.byId.set(id, bytes);
+    this.byBytes.add(key);
+    return true;
   }
   get size(): number { return this.patterns.length; }
   scan(data: Buffer): ScanHit[] {
+    if (data.length > this.maxScanBytes)
+      throw new RangeError(`nova-byte-patterns: ${data.length} bytes exceeds maxScanBytes ${this.maxScanBytes}`);
     const hits: ScanHit[] = [];
     for (const p of this.patterns) {
       const at = data.indexOf(p.bytes);
@@ -343,14 +387,21 @@ export class BytePatternScanner implements SignatureScanner {
 /** Aggregate scanners honestly: a scanner that errors is reported in
  *  `errored`, and `clean` is true only when every scanner ran and found
  *  nothing — an error is never silently treated as clean. */
-export async function scanWithScanners(scanners: readonly SignatureScanner[], data: Buffer):
-  Promise<{ hits: ScanHit[]; errored: string[]; clean: boolean }> {
+export async function scanWithScanners(scanners: readonly SignatureScanner[], data: Buffer,
+  opts: { maxBytes?: number } = {}):
+  Promise<{ hits: ScanHit[]; errored: string[]; clean: boolean; oversize: boolean }> {
+  const maxBytes = scanBound(opts.maxBytes);
+  if (data.length > maxBytes) {
+    // Not scanned at all: every scanner is errored, clean is false. An
+    // oversize artifact must never read as clean because nobody looked.
+    return { hits: [], errored: scanners.map(s => s.name), clean: false, oversize: true };
+  }
   const hits: ScanHit[] = [], errored: string[] = [];
   for (const s of scanners) {
     try { hits.push(...await s.scan(data)); }
     catch { errored.push(s.name); }
   }
-  return { hits, errored, clean: hits.length === 0 && errored.length === 0 };
+  return { hits, errored, clean: hits.length === 0 && errored.length === 0, oversize: false };
 }
 
 // --------------------------------------------------------------- watermark

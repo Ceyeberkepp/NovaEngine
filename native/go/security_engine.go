@@ -509,29 +509,51 @@ type SignatureScanner interface {
 	Scan(data []byte) ([]ScanHit, error)
 }
 
+// MaxScanBytes is the default scan-size bound (v0.3.1): larger data is an
+// error, never a silent "clean" and never an unbounded scan.
+const MaxScanBytes = 64 * 1024 * 1024
+
+func validSignatureID(id string) bool {
+	return strings.TrimSpace(id) != "" && len(id) <= 256
+}
+
 // HashSignatureScanner scans against a host-loaded SHA-256 set (bounded).
+// Duplicate rule (v0.3.1): same hash+id idempotent (true, even when full);
+// same hash under a different id refused, so a feed reload cannot silently
+// re-attribute a signature. Blank ids refused. Oversize data errors.
 type HashSignatureScanner struct {
-	mu     sync.Mutex
-	hashes map[string]string
-	max    int
+	mu           sync.Mutex
+	hashes       map[string]string
+	max          int
+	MaxScanBytes int // <=0 means MaxScanBytes default
 }
 
 func NewHashSignatureScanner(maxSignatures int) *HashSignatureScanner {
 	if maxSignatures <= 0 {
 		maxSignatures = 5000000
 	}
-	return &HashSignatureScanner{hashes: map[string]string{}, max: maxSignatures}
+	return &HashSignatureScanner{hashes: map[string]string{}, max: maxSignatures, MaxScanBytes: MaxScanBytes}
+}
+
+func (s *HashSignatureScanner) scanBound() int {
+	if s.MaxScanBytes > 0 {
+		return s.MaxScanBytes
+	}
+	return MaxScanBytes
 }
 
 func (s *HashSignatureScanner) Name() string { return "nova-hash-signatures" }
 
 func (s *HashSignatureScanner) Add(sha256Hex, id string) bool {
 	norm := NormalizeIndicator(IndicatorSHA256, sha256Hex)
-	if norm == "" {
+	if norm == "" || !validSignatureID(id) {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if existing, ok := s.hashes[norm]; ok {
+		return existing == id
+	}
 	if len(s.hashes) >= s.max {
 		return false
 	}
@@ -540,6 +562,9 @@ func (s *HashSignatureScanner) Add(sha256Hex, id string) bool {
 }
 
 func (s *HashSignatureScanner) Scan(data []byte) ([]ScanHit, error) {
+	if len(data) > s.scanBound() {
+		return nil, fmt.Errorf("nova-hash-signatures: %d bytes exceeds maxScanBytes %d", len(data), s.scanBound())
+	}
 	sum := sha256.Sum256(data)
 	digest := hex.EncodeToString(sum[:])
 	s.mu.Lock()
@@ -560,8 +585,11 @@ type BytePatternScanner struct {
 		id    string
 		bytes []byte
 	}
+	byID            map[string][]byte
+	byBytes         map[string]bool
 	maxPatterns     int
 	maxPatternBytes int
+	MaxScanBytes    int // <=0 means MaxScanBytes default
 }
 
 func NewBytePatternScanner(maxPatterns, maxPatternBytes int) *BytePatternScanner {
@@ -571,28 +599,51 @@ func NewBytePatternScanner(maxPatterns, maxPatternBytes int) *BytePatternScanner
 	if maxPatternBytes <= 0 {
 		maxPatternBytes = 4096
 	}
-	return &BytePatternScanner{maxPatterns: maxPatterns, maxPatternBytes: maxPatternBytes}
+	return &BytePatternScanner{maxPatterns: maxPatterns, maxPatternBytes: maxPatternBytes,
+		byID: map[string][]byte{}, byBytes: map[string]bool{}, MaxScanBytes: MaxScanBytes}
+}
+
+func (s *BytePatternScanner) scanBound() int {
+	if s.MaxScanBytes > 0 {
+		return s.MaxScanBytes
+	}
+	return MaxScanBytes
 }
 
 func (s *BytePatternScanner) Name() string { return "nova-byte-patterns" }
 
+// Add mirrors the hash duplicate rule: same id+bytes idempotent, same id
+// with different bytes (or same bytes under another id) refused. Pattern
+// bytes are copied; blank ids refused.
 func (s *BytePatternScanner) Add(id string, pattern []byte) bool {
-	if len(pattern) == 0 || len(pattern) > s.maxPatternBytes {
+	if !validSignatureID(id) || len(pattern) == 0 || len(pattern) > s.maxPatternBytes {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if existing, ok := s.byID[id]; ok {
+		return bytes.Equal(existing, pattern)
+	}
+	if s.byBytes[string(pattern)] {
+		return false
+	}
 	if len(s.patterns) >= s.maxPatterns {
 		return false
 	}
+	copied := append([]byte(nil), pattern...)
 	s.patterns = append(s.patterns, struct {
 		id    string
 		bytes []byte
-	}{id, append([]byte(nil), pattern...)})
+	}{id, copied})
+	s.byID[id] = copied
+	s.byBytes[string(copied)] = true
 	return true
 }
 
 func (s *BytePatternScanner) Scan(data []byte) ([]ScanHit, error) {
+	if len(data) > s.scanBound() {
+		return nil, fmt.Errorf("nova-byte-patterns: %d bytes exceeds maxScanBytes %d", len(data), s.scanBound())
+	}
 	s.mu.Lock()
 	pats := append([]struct {
 		id    string
@@ -610,7 +661,23 @@ func (s *BytePatternScanner) Scan(data []byte) ([]ScanHit, error) {
 
 // ScanWithScanners aggregates honestly: clean only when every scanner ran
 // and found nothing; errored scanners are named, never treated as clean.
+// Data over MaxScanBytes is not scanned: every scanner errors, clean false.
 func ScanWithScanners(scanners []SignatureScanner, data []byte) (hits []ScanHit, errored []string, clean bool) {
+	return ScanWithScannersBounded(scanners, data, MaxScanBytes)
+}
+
+// ScanWithScannersBounded is ScanWithScanners with an explicit size bound
+// (<=0 means the MaxScanBytes default).
+func ScanWithScannersBounded(scanners []SignatureScanner, data []byte, maxBytes int) (hits []ScanHit, errored []string, clean bool) {
+	if maxBytes <= 0 {
+		maxBytes = MaxScanBytes
+	}
+	if len(data) > maxBytes {
+		for _, s := range scanners {
+			errored = append(errored, s.Name())
+		}
+		return nil, errored, false
+	}
 	for _, s := range scanners {
 		h, err := s.Scan(data)
 		if err != nil {
