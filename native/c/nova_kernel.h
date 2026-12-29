@@ -73,7 +73,13 @@ int nova_severity_route_ai(double severity, double confidence,
  * insufficient out_cap. */
 long nova_redact_secrets(const char *in, char *out, size_t out_cap);
 
-/* ---- Nova Media Engine kernel steps (v0.3.0; mirror src/media.ts) ---- */
+/* ---- Nova Media Engine kernel steps (v0.3.0, bounds v0.3.1) ---- */
+
+/* Hard frame bounds, same constants as TS/Go/Rust. */
+#define NOVA_MAX_FRAME_DIMENSION 16384
+#define NOVA_MAX_FRAME_BYTES (256u * 1024u * 1024u)
+#define NOVA_MAX_CLIPBOARD_BYTES 262144
+#define NOVA_MAX_SCAN_BYTES (64u * 1024u * 1024u)
 
 /* Fit (w,h) within max_width (<=0 => 1920), aspect preserved, even
  * dimensions, never upscale. Writes out_w/out_h; 0 on invalid input. */
@@ -88,6 +94,15 @@ int nova_scale_bgra(const unsigned char *src, int src_w, int src_h,
  * <=0.001 probe +10%, else hold; clamped [min_kbps,max_kbps].
  * Stateless: caller owns cooldown (see TS/Go/Rust BitrateController). */
 int nova_aimd_next_kbps(int target_kbps, double loss, int min_kbps, int max_kbps);
+
+/* Audio/clipboard seam validation (v0.3.1): shapes fixed + consent-gated
+ * now; channels themselves are NOT implemented. Direction: 0=host_to_client,
+ * 1=client_to_host, 2=bidirectional (clipboard only). Audio codec is Opus
+ * (caller-checked string in TS/Go/Rust; kernel takes the numeric fields).
+ * Return 1 if the request is valid, 0 otherwise. Consent must be 1. */
+int nova_validate_audio_request(int consent, int direction, int sample_rate_hz,
+                                int channels, int max_bitrate_kbps);
+int nova_validate_clipboard_request(int consent, int direction, int max_bytes);
 
 /* ---- Nova Security Engine kernel steps (v0.3.0) ---- */
 
@@ -115,6 +130,11 @@ int nova_lockout_is_locked(const nova_lockout *state, int64_t now_ms,
  * Returns offset of first match, -1 if absent/invalid. */
 long nova_pattern_find(const unsigned char *data, size_t data_len,
                        const unsigned char *pattern, size_t pattern_len);
+
+/* Scan-size guard (v0.3.1): 1 if data_len is within max_bytes (0 => the
+ * NOVA_MAX_SCAN_BYTES default), else 0. Oversize must be reported as an
+ * error by the caller, never as clean. */
+int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
 const char *nova_kernel_version(void);
 

@@ -1,4 +1,4 @@
-# Nova Security Engine (Nova Engine module, v0.3.0)
+# Nova Security Engine (Nova Engine module, v0.3.1)
 
 Gustavo's direction (2026-12-29): Nova Engine "should be a media engine
 a security engine does all". This module consolidates the directed
@@ -16,7 +16,7 @@ re-implementing them differently.
 | Audit hash chain | `AuditHashChain` + Go/Rust | SHA-256 chain, redacted details, bounded retention with anchor hash, tamper/reorder/gap detection |
 | Auth/session tokens | `validateTokenClaims`, `sessionStillValid`, opaque token hash/verify | Auth token ≠ session token (kind+purpose checked); idle+absolute session expiry; store token hashes only |
 | IOC matching | `IocMatcher` + Go/Rust | Hash/domain/IP/URL/email, normalization (defang, case, trailing dot), domain→subdomain matching, bounded |
-| Signature scanning | `HashSignatureScanner`, `BytePatternScanner` + Go/Rust/C pattern step | Real hash-set and literal-pattern scanning, bounded; errored scanner is never "clean" (`scanWithScanners`) |
+| Signature scanning | `HashSignatureScanner`, `BytePatternScanner` + Go/Rust/C pattern step | Real hash-set and literal-pattern scanning, bounded; errored scanner is never "clean" (`scanWithScanners`). v0.3.1: blank ids refused, duplicate idempotent / conflicting re-attribution refused, patterns copied, 64 MiB default scan bound — oversize errors, never clean |
 | Signed updates | `updates.ts` | Ed25519 manifest verify, artifact hashes, staged rollout (vendor key offline, never in repo) |
 | Licensing/integrity | `licensing.ts`, watermark HMAC | Device-cap guard hook, integrity manifest verify, watermark create/verify |
 | Severity routing | `smart.ts` `SeverityRouter` | AI 1–6, Gustavo 7+, low confidence escalates |

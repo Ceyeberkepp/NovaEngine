@@ -33,3 +33,25 @@ and inputs as `bench/bench.mjs`; shared/throttled CPU, ratios approximate.
 | Anomaly observe 200k (keyed) | 7.88M ops/s | 7.73M (1.0x) | 4.96M (0.6x) | 39.7M (pre-resolved step) |
 | Rate-limiter allow 200k (keyed) | 5.08M ops/s | 7.62M (1.5x) | 4.15M (0.8x) | 253M (pre-resolved step) |
 | Redact secrets 50k | 0.68M ops/s | 2.42M (3.6x) | 1.83M (2.7x) | 2.23M (3.3x) |
+
+## Media + security — v0.3.1 (2026-12-29, same sandbox host)
+
+`npm run bench`, node v24.22.1, htch-runtime, AMD EPYC 9D25 x4, 8GB,
+2026-12-29T17:29:14Z. Shared/throttled CPU — relative only, re-run on
+target hardware. Full run also re-measured the core sections above.
+
+```
+media scaleBGRA 1920x1080->1280x720 frames=30: 1406.6ms, 21.3 frames/s
+media AIMD onLossFraction ops=200,000: 9.3ms, 21,481,705 ops/s
+security lockout check ops=100,000: 8.3ms, 12,116,408 ops/s
+security IOC match (10k indicators) ops=100,000 hits=100,000: 177.5ms, 563,478 ops/s
+security byte-pattern scan 1MiB x50: 1.2ms, 41217.7 MiB/s
+security audit append ops=20,000 verify=true: 60.4ms, 331,374 ops/s
+```
+
+Honest read: TS box-downscale at 21 fps for 1080p→720p is the media hot
+path to move native (Go/Rust/C ports exist; RMM consumes Go). The
+byte-pattern number is a pattern-absent scan over a uniform blob
+(`Buffer.indexOf` first-byte mismatch) — it is not a worst-case or
+many-pattern throughput claim. IOC match includes subdomain parent
+walking against 10k loaded domains.

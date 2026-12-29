@@ -60,7 +60,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.0") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.1") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */
@@ -120,6 +120,19 @@ static int run_tests(void) {
     CHECK(nova_pattern_find(hay, 24, (const unsigned char *)"EVIL-PATTERN", 12) == 6);
     CHECK(nova_pattern_find(hay, 24, (const unsigned char *)"absent", 6) == -1);
     CHECK(nova_pattern_find(hay, 24, (const unsigned char *)"", 0) == -1);
+
+    /* v0.3.1 bounds + seam validation + scan guard */
+    CHECK(nova_scaled_geometry(20000, 100, 1920, &ow, &oh) == -1);
+    CHECK(nova_scale_bgra(frame, 2, 2, scaled, 20000, 2) == -1);
+    CHECK(nova_validate_audio_request(1, 0, 48000, 2, 128) == 1);
+    CHECK(nova_validate_audio_request(0, 0, 48000, 2, 128) == 0);
+    CHECK(nova_validate_audio_request(1, 2, 48000, 2, 128) == 0);
+    CHECK(nova_validate_audio_request(1, 0, 11025, 2, 128) == 0);
+    CHECK(nova_validate_clipboard_request(1, 2, NOVA_MAX_CLIPBOARD_BYTES) == 1);
+    CHECK(nova_validate_clipboard_request(1, 2, NOVA_MAX_CLIPBOARD_BYTES + 1) == 0);
+    CHECK(nova_scan_size_ok(100, 0) == 1);
+    CHECK(nova_scan_size_ok(NOVA_MAX_SCAN_BYTES + 1, 0) == 0);
+    CHECK(nova_scan_size_ok(5, 4) == 0);
 
     if (failures == 0) printf("C kernel tests: all passed\n");
     return failures ? 1 : 0;

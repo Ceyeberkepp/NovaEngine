@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.3.1 — 2026-12-29
+Media/security depth + pinning prep. Additive, API-stable — no v0.3.0
+interface changed (Rust `scan` gains a checked sibling, see below);
+Nexus Workspace/NovaNexus remains excluded/untouched.
+
+- Media seam tightening (TS/Go/Rust/C): typed audio/clipboard request
+  validation (`validateAudioChannelRequest`/`ValidateAudioChannelRequest`/
+  `validate_audio_channel_request`/`nova_validate_audio_request`, clipboard
+  equivalents). Explicit consent required, Opus audio shape fixed
+  (8–48 kHz, 1–2 ch, 16–256 kbps), clipboard text/plain only ≤256 KiB.
+  Channels are still NOT implemented: a valid request returns
+  `audio_not_implemented`/`clipboard_not_implemented`, an invalid one is
+  refused first. No fake success anywhere.
+- Frame bounds (TS/Go/Rust/C): `MAX_FRAME_DIMENSION` 16384 /
+  `MAX_FRAME_BYTES` 256 MiB. Oversize geometry is refused instead of
+  forcing a giant allocation; TS rejects non-integer dimensions; C/Rust
+  scale index math is overflow-safe (64-bit).
+- Scanner hardening (TS/Go/Rust, C size guard): blank signature ids
+  refused; duplicate rule — same hash/pattern+id idempotent (even when
+  full), conflicting re-attribution refused; pattern bytes copied so
+  caller mutation cannot change a loaded signature; scan-size bound
+  `MAX_SCAN_BYTES` 64 MiB default — oversize data errors (TS throw, Go
+  error, Rust `scan_checked` Err, C `nova_scan_size_ok`) and aggregates
+  report every scanner errored with `clean:false` (TS adds `oversize`).
+  Rust legacy infallible `scan` returns no hits on oversize and is
+  documented not-clean; hosts use `scan_checked`.
+- Docs: `docs/RMM-MEDIA-SWAP.md` (exact Go interface mapping for the
+  NexusRMM in-tree → pinned-module swap, incl. the Go subdirectory-tag
+  rule `native/go/v0.3.1` vs repo tag), pinning updated to 0.3.1.
+- Bench: media/security sections added to `bench/bench.mjs`; same-host
+  run recorded in `docs/BENCHMARKS.md` with caveats.
+- Tests: TS 51, Go vet+test, Rust 28, C kernel — all passing.
+  Honest limits unchanged: capture UNVERIFIED on a real machine,
+  audio/clipboard/hardware-encode not implemented, feeds/YARA/signature
+  DBs host-loaded seams, native not bound into Node hosts, not full
+  production. No tag/release object yet (connector has no tag/release
+  tool); apps re-pin to 0.3.1 deliberately, one at a time.
+
 ## 0.3.0 — 2026-12-29
 Nova Engine does all (Gustavo 2026-12-29): media engine + security engine
 modules join the unified core. Additive — no v0.2.2 interface changed;

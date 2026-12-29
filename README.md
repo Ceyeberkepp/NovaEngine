@@ -28,7 +28,7 @@ import { BoundedPipeline, NovaCache, NovaScheduler, SeverityRouter } from "@cyve
 Host apps pin an exact version and wire everything through one adapter module
 (`docs/INTEGRATION.md`). Zero runtime dependencies, Node ≥ 18, TypeScript.
 
-## Native components (v0.3.0)
+## Native components (v0.3.1)
 
 CPU-bound hot paths also ship natively, where C/Rust/Go make a measured
 difference (`docs/NATIVE.md` for numbers and honest limits):
@@ -58,6 +58,7 @@ npm run bench # same-host throughput/latency/memory numbers
 
 - `docs/UNIFIED-ENGINE.md` — core+media+security module map, consumption/pinning
 - `docs/MEDIA-ENGINE.md` — media module, codec boundary, honest limits
+- `docs/RMM-MEDIA-SWAP.md` — NexusRMM in-tree → pinned Go module swap + pinning
 - `docs/SECURITY-ENGINE.md` — security module, real vs seam
 - `docs/ARCHITECTURE.md` — primitives, public-network core, versioning, licensing
 - `docs/INTEGRATION.md` — adapter pattern + per-app integration + verification bar

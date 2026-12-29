@@ -27,12 +27,19 @@
 
 export interface FrameGeometry { width: number; height: number; }
 
+/** Hard frame bounds (v0.3.1): no real display exceeds these; they stop a
+ *  malformed/hostile geometry from forcing a giant allocation or integer
+ *  overflow in the native ports. Same constants in Go/Rust/C. */
+export const MAX_FRAME_DIMENSION = 16_384;
+export const MAX_FRAME_BYTES = 256 * 1024 * 1024;
+
 /** Fit (w,h) within maxWidth, preserving aspect, even dimensions (yuv420p),
  *  never upscaling. Invalid input -> {0,0}. Mirrors Go ScaledGeometry. */
 export function scaledGeometry(w: number, h: number, maxWidth = 1920): FrameGeometry {
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return { width: 0, height: 0 };
+  if (w > MAX_FRAME_DIMENSION || h > MAX_FRAME_DIMENSION) return { width: 0, height: 0 };
   if (!Number.isFinite(maxWidth) || maxWidth <= 0) maxWidth = 1920;
-  w = Math.floor(w); h = Math.floor(h); maxWidth = Math.floor(maxWidth);
+  w = Math.floor(w); h = Math.floor(h); maxWidth = Math.min(Math.floor(maxWidth), MAX_FRAME_DIMENSION);
   let outW = w, outH = h;
   if (w > maxWidth) { outW = maxWidth; outH = Math.floor((h * maxWidth) / w); }
   outW &= ~1; outH &= ~1;
@@ -46,9 +53,14 @@ export function scaledGeometry(w: number, h: number, maxWidth = 1920): FrameGeom
  *  than nearest-neighbour at non-integer ratios. Throws on bad sizes —
  *  a malformed frame must never be encoded as if it were real. */
 export function scaleBGRA(src: Uint8Array, srcW: number, srcH: number, dst: FrameGeometry): Uint8Array {
-  if (srcW <= 0 || srcH <= 0 || src.length !== srcW * srcH * 4)
+  if (!Number.isInteger(srcW) || !Number.isInteger(srcH) || srcW <= 0 || srcH <= 0
+      || srcW > MAX_FRAME_DIMENSION || srcH > MAX_FRAME_DIMENSION
+      || src.length !== srcW * srcH * 4 || src.length > MAX_FRAME_BYTES)
     throw new Error(`mediaengine: bad source frame ${srcW}x${srcH}/${src.length} bytes`);
-  if (dst.width <= 0 || dst.height <= 0)
+  if (!Number.isInteger(dst.width) || !Number.isInteger(dst.height)
+      || dst.width <= 0 || dst.height <= 0
+      || dst.width > MAX_FRAME_DIMENSION || dst.height > MAX_FRAME_DIMENSION
+      || dst.width * dst.height * 4 > MAX_FRAME_BYTES)
     throw new Error(`mediaengine: bad destination geometry ${dst.width}x${dst.height}`);
   if (dst.width === srcW && dst.height === srcH) return src;
   const out = new Uint8Array(dst.width * dst.height * 4);
@@ -223,13 +235,82 @@ export function validateSignalingMessage(m: unknown, maxPayloadBytes = 65_536): 
 
 // ---- Audio / clipboard seams: designed, NOT implemented, never faked ----
 
-export interface AudioChannel { start(): Promise<{ ok: false; reason: "audio_not_implemented" }>; }
-export interface ClipboardChannel { sync(): Promise<{ ok: false; reason: "clipboard_not_implemented" }>; }
+/** Typed audio/clipboard request shapes (v0.3.1 seam tightening): hosts
+ *  validate + consent-gate requests NOW, so when native capture/clipboard
+ *  lands the wire shape does not change. Validation is real; the channels
+ *  themselves are still NOT implemented and never report success. */
+export type MediaDirection = "host_to_client" | "client_to_host" | "bidirectional";
+export interface AudioChannelRequest {
+  sessionId: string;
+  consent: true;
+  direction: "host_to_client" | "client_to_host";
+  codec: "opus";
+  sampleRateHz: 8000 | 16000 | 24000 | 44100 | 48000;
+  channels: 1 | 2;
+  maxBitrateKbps: number; // 16..256
+}
+export interface ClipboardSyncRequest {
+  sessionId: string;
+  consent: true;
+  direction: MediaDirection;
+  format: "text/plain";
+  maxBytes: number; // 1..MAX_CLIPBOARD_BYTES
+}
+export const MAX_CLIPBOARD_BYTES = 262_144;
+export type MediaRequestValidation<T> =
+  | { ok: true; request: T }
+  | { ok: false; reason: string };
+function validSessionId(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0 && v.length <= 128;
+}
+/** Validate an audio request. Consent must be explicit true — a missing or
+ *  truthy-non-boolean consent is refused, never assumed. */
+export function validateAudioChannelRequest(m: unknown): MediaRequestValidation<AudioChannelRequest> {
+  if (!m || typeof m !== "object") return { ok: false, reason: "invalid_audio_request" };
+  const o = m as Record<string, unknown>;
+  const rates = [8000, 16000, 24000, 44100, 48000];
+  if (!validSessionId(o.sessionId) || o.consent !== true
+      || (o.direction !== "host_to_client" && o.direction !== "client_to_host")
+      || o.codec !== "opus"
+      || typeof o.sampleRateHz !== "number" || !rates.includes(o.sampleRateHz)
+      || (o.channels !== 1 && o.channels !== 2)
+      || typeof o.maxBitrateKbps !== "number" || !Number.isInteger(o.maxBitrateKbps)
+      || o.maxBitrateKbps < 16 || o.maxBitrateKbps > 256)
+    return { ok: false, reason: "invalid_audio_request" };
+  return { ok: true, request: o as unknown as AudioChannelRequest };
+}
+/** Validate a clipboard request. Text only, bounded size, explicit consent;
+ *  file transfer is a separate signed host feature, not a clipboard format. */
+export function validateClipboardSyncRequest(m: unknown): MediaRequestValidation<ClipboardSyncRequest> {
+  if (!m || typeof m !== "object") return { ok: false, reason: "invalid_clipboard_request" };
+  const o = m as Record<string, unknown>;
+  if (!validSessionId(o.sessionId) || o.consent !== true
+      || (o.direction !== "host_to_client" && o.direction !== "client_to_host" && o.direction !== "bidirectional")
+      || o.format !== "text/plain"
+      || typeof o.maxBytes !== "number" || !Number.isInteger(o.maxBytes)
+      || o.maxBytes < 1 || o.maxBytes > MAX_CLIPBOARD_BYTES)
+    return { ok: false, reason: "invalid_clipboard_request" };
+  return { ok: true, request: o as unknown as ClipboardSyncRequest };
+}
+export interface AudioChannel {
+  start(request?: unknown): Promise<{ ok: false; reason: "audio_not_implemented" | "invalid_audio_request" }>;
+}
+export interface ClipboardChannel {
+  sync(request?: unknown): Promise<{ ok: false; reason: "clipboard_not_implemented" | "invalid_clipboard_request" }>;
+}
 export const unimplementedAudioChannel: AudioChannel = {
-  async start() { return { ok: false, reason: "audio_not_implemented" }; },
+  async start(request?: unknown) {
+    if (request !== undefined && !validateAudioChannelRequest(request).ok)
+      return { ok: false, reason: "invalid_audio_request" };
+    return { ok: false, reason: "audio_not_implemented" };
+  },
 };
 export const unimplementedClipboardChannel: ClipboardChannel = {
-  async sync() { return { ok: false, reason: "clipboard_not_implemented" }; },
+  async sync(request?: unknown) {
+    if (request !== undefined && !validateClipboardSyncRequest(request).ok)
+      return { ok: false, reason: "invalid_clipboard_request" };
+    return { ok: false, reason: "clipboard_not_implemented" };
+  },
 };
 
 /** One-call media engine facade for host adapters. */
@@ -248,6 +329,8 @@ export function createMediaEngine(opts: {
     capabilities: () => reportMediaCapabilities(backend),
     audio: unimplementedAudioChannel,
     clipboard: unimplementedClipboardChannel,
+    validateAudioRequest: validateAudioChannelRequest,
+    validateClipboardRequest: validateClipboardSyncRequest,
   };
 }
 export type MediaEngine = ReturnType<typeof createMediaEngine>;

@@ -25,8 +25,8 @@ pub mod smart;
 
 pub use cache::{CacheStats, NovaCache};
 pub use security::{redact_secrets, timing_safe_equal, RateLimiter};
-pub use media::{report_media_capabilities, scale_bgra, scaled_geometry, BitrateController, FramePacer, Geometry, LatestFrameSlot, MediaCapabilities};
-pub use security_engine::{verify_audit_chain, AuditHashChain, BytePatternScanner, HashSignatureScanner, IndicatorType, IocMatcher, LockoutGuard, LockoutOptions, LockoutState};
+pub use media::{report_media_capabilities, scale_bgra, scaled_geometry, validate_audio_channel_request, validate_clipboard_sync_request, AudioChannelRequest, BitrateController, ClipboardSyncRequest, FramePacer, Geometry, LatestFrameSlot, MediaCapabilities, MAX_CLIPBOARD_BYTES, MAX_FRAME_BYTES, MAX_FRAME_DIMENSION};
+pub use security_engine::{verify_audit_chain, AuditHashChain, BytePatternScanner, HashSignatureScanner, IndicatorType, IocMatcher, LockoutGuard, LockoutOptions, LockoutState, MAX_SCAN_BYTES};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.3.0";
+pub const NOVA_ENGINE_VERSION: &str = "0.3.1";

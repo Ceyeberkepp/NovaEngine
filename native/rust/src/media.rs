@@ -6,6 +6,11 @@
 //! implemented. Transport (Pion peer, own TURN, signaling, data channel,
 //! RTCStats) is the host's, built on the Nexus Workspace blocks.
 
+/// Hard frame bounds (v0.3.1), same constants as TS/Go/C.
+pub const MAX_FRAME_DIMENSION: u32 = 16_384;
+pub const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_CLIPBOARD_BYTES: u32 = 262_144;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Geometry {
     pub width: u32,
@@ -14,10 +19,10 @@ pub struct Geometry {
 
 /// Fit (w,h) within max_width, aspect preserved, even dimensions, no upscale.
 pub fn scaled_geometry(w: u32, h: u32, max_width: u32) -> Geometry {
-    if w == 0 || h == 0 {
+    if w == 0 || h == 0 || w > MAX_FRAME_DIMENSION || h > MAX_FRAME_DIMENSION {
         return Geometry { width: 0, height: 0 };
     }
-    let max_width = if max_width == 0 { 1920 } else { max_width };
+    let max_width = if max_width == 0 { 1920 } else { max_width.min(MAX_FRAME_DIMENSION) };
     let (mut out_w, mut out_h) = (w, h);
     if w > max_width {
         out_w = max_width;
@@ -37,7 +42,8 @@ pub fn scaled_geometry(w: u32, h: u32, max_width: u32) -> Geometry {
 /// Box-downscale a packed BGRA frame. Err on bad sizes; same-size clones
 /// (Rust ownership: no aliasing passthrough like Go/TS).
 pub fn scale_bgra(src: &[u8], src_w: u32, src_h: u32, dst: Geometry) -> Result<Vec<u8>, String> {
-    if src_w == 0 || src_h == 0 || src.len() != (src_w as usize) * (src_h as usize) * 4 {
+    if src_w == 0 || src_h == 0 || src_w > MAX_FRAME_DIMENSION || src_h > MAX_FRAME_DIMENSION
+        || src.len() != (src_w as usize) * (src_h as usize) * 4 || src.len() > MAX_FRAME_BYTES {
         return Err(format!(
             "mediaengine: bad source frame {}x{}/{} bytes",
             src_w,
@@ -45,7 +51,9 @@ pub fn scale_bgra(src: &[u8], src_w: u32, src_h: u32, dst: Geometry) -> Result<V
             src.len()
         ));
     }
-    if dst.width == 0 || dst.height == 0 {
+    if dst.width == 0 || dst.height == 0 || dst.width > MAX_FRAME_DIMENSION
+        || dst.height > MAX_FRAME_DIMENSION
+        || (dst.width as usize) * (dst.height as usize) * 4 > MAX_FRAME_BYTES {
         return Err(format!("mediaengine: bad destination geometry {:?}", dst));
     }
     if dst.width == src_w && dst.height == src_h {
@@ -53,14 +61,14 @@ pub fn scale_bgra(src: &[u8], src_w: u32, src_h: u32, dst: Geometry) -> Result<V
     }
     let mut out = vec![0u8; (dst.width as usize) * (dst.height as usize) * 4];
     for y in 0..dst.height {
-        let y0 = y * src_h / dst.height;
-        let mut y1 = (y + 1) * src_h / dst.height;
+        let y0 = (y as u64 * src_h as u64 / dst.height as u64) as u32;
+        let mut y1 = ((y as u64 + 1) * src_h as u64 / dst.height as u64) as u32;
         if y1 <= y0 {
             y1 = y0 + 1;
         }
         for x in 0..dst.width {
-            let x0 = x * src_w / dst.width;
-            let mut x1 = (x + 1) * src_w / dst.width;
+            let x0 = (x as u64 * src_w as u64 / dst.width as u64) as u32;
+            let mut x1 = ((x as u64 + 1) * src_w as u64 / dst.width as u64) as u32;
             if x1 <= x0 {
                 x1 = x0 + 1;
             }
@@ -247,6 +255,47 @@ pub fn report_media_capabilities() -> MediaCapabilities {
     }
 }
 
+/// Typed audio/clipboard seam validation (v0.3.1): consent must be explicit,
+/// shapes are fixed now; channels themselves are still NOT implemented and
+/// `report_media_capabilities` stays false with reasons.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioChannelRequest {
+    pub session_id: String,
+    pub consent: bool,
+    pub direction: String, // "host_to_client" | "client_to_host"
+    pub codec: String,     // "opus" only
+    pub sample_rate_hz: u32,
+    pub channels: u32,
+    pub max_bitrate_kbps: u32,
+}
+pub fn validate_audio_channel_request(r: &AudioChannelRequest) -> bool {
+    !r.session_id.is_empty()
+        && r.session_id.len() <= 128
+        && r.consent
+        && (r.direction == "host_to_client" || r.direction == "client_to_host")
+        && r.codec == "opus"
+        && matches!(r.sample_rate_hz, 8000 | 16000 | 24000 | 44100 | 48000)
+        && matches!(r.channels, 1 | 2)
+        && (16..=256).contains(&r.max_bitrate_kbps)
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardSyncRequest {
+    pub session_id: String,
+    pub consent: bool,
+    pub direction: String, // host_to_client | client_to_host | bidirectional
+    pub format: String,    // "text/plain" only
+    pub max_bytes: u32,
+}
+pub fn validate_clipboard_sync_request(r: &ClipboardSyncRequest) -> bool {
+    !r.session_id.is_empty()
+        && r.session_id.len() <= 128
+        && r.consent
+        && matches!(r.direction.as_str(), "host_to_client" | "client_to_host" | "bidirectional")
+        && r.format == "text/plain"
+        && r.max_bytes >= 1
+        && r.max_bytes <= MAX_CLIPBOARD_BYTES
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +327,26 @@ mod tests {
         assert_eq!(slot.overwritten, 1);
         let caps = report_media_capabilities();
         assert!(!caps.audio && !caps.clipboard && !caps.hardware_encode);
+    }
+
+    #[test]
+    fn frame_bounds_and_seam_validation() {
+        assert_eq!(scaled_geometry(20000, 100, 1920), Geometry { width: 0, height: 0 });
+        let src = vec![0u8; 16];
+        assert!(scale_bgra(&src, 2, 2, Geometry { width: 20000, height: 2 }).is_err());
+        let audio = AudioChannelRequest {
+            session_id: "s1".into(), consent: true, direction: "host_to_client".into(),
+            codec: "opus".into(), sample_rate_hz: 48000, channels: 2, max_bitrate_kbps: 128,
+        };
+        assert!(validate_audio_channel_request(&audio));
+        assert!(!validate_audio_channel_request(&AudioChannelRequest { consent: false, ..audio.clone() }));
+        assert!(!validate_audio_channel_request(&AudioChannelRequest { sample_rate_hz: 11025, ..audio }));
+        let clip = ClipboardSyncRequest {
+            session_id: "s1".into(), consent: true, direction: "bidirectional".into(),
+            format: "text/plain".into(), max_bytes: MAX_CLIPBOARD_BYTES,
+        };
+        assert!(validate_clipboard_sync_request(&clip));
+        assert!(!validate_clipboard_sync_request(&ClipboardSyncRequest { max_bytes: MAX_CLIPBOARD_BYTES + 1, ..clip.clone() }));
+        assert!(!validate_clipboard_sync_request(&ClipboardSyncRequest { format: "text/html".into(), ..clip }));
     }
 }

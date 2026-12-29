@@ -6,7 +6,7 @@
 //! pulled from a crate. Real vs seam: threat-intel feeds, YARA engine and
 //! signature databases are host-loaded; no invented indicators/signatures.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::security::{redact_secrets, timing_safe_equal};
 
@@ -469,26 +469,65 @@ pub struct ScanHit {
     pub detail: String,
 }
 
+/// Default scan-size bound (v0.3.1): larger data is an error via
+/// `scan_checked`, never a silent "clean".
+pub const MAX_SCAN_BYTES: usize = 64 * 1024 * 1024;
+fn valid_signature_id(id: &str) -> bool {
+    !id.trim().is_empty() && id.len() <= 256
+}
+
 /// Hash-signature scanner over a host-loaded SHA-256 set (bounded).
+/// Duplicate rule (v0.3.1): same hash+id idempotent; same hash under a
+/// different id refused; blank ids refused.
 pub struct HashSignatureScanner {
     hashes: HashMap<String, String>,
     max: usize,
+    pub max_scan_bytes: usize,
 }
 
 impl HashSignatureScanner {
     pub fn new(max_signatures: usize) -> Self {
-        Self { hashes: HashMap::new(), max: if max_signatures == 0 { 5_000_000 } else { max_signatures } }
+        Self {
+            hashes: HashMap::new(),
+            max: if max_signatures == 0 { 5_000_000 } else { max_signatures },
+            max_scan_bytes: MAX_SCAN_BYTES,
+        }
     }
     pub fn add(&mut self, sha256_hex_value: &str, id: &str) -> bool {
+        if !valid_signature_id(id) {
+            return false;
+        }
         match normalize_indicator(IndicatorType::Sha256, sha256_hex_value) {
-            Some(norm) if self.hashes.len() < self.max => {
+            Some(norm) => {
+                if let Some(existing) = self.hashes.get(&norm) {
+                    return existing == id;
+                }
+                if self.hashes.len() >= self.max {
+                    return false;
+                }
                 self.hashes.insert(norm, id.to_string());
                 true
             }
-            _ => false,
+            None => false,
         }
     }
+    /// Checked scan: Err on oversize data (never reported clean).
+    pub fn scan_checked(&self, data: &[u8]) -> Result<Vec<ScanHit>, String> {
+        if data.len() > self.max_scan_bytes {
+            return Err(format!(
+                "nova-hash-signatures: {} bytes exceeds maxScanBytes {}",
+                data.len(),
+                self.max_scan_bytes
+            ));
+        }
+        Ok(self.scan_inner(data))
+    }
+    /// Legacy infallible scan. On oversize data it returns no hits, which
+    /// must NOT be read as clean — hosts use `scan_checked`.
     pub fn scan(&self, data: &[u8]) -> Vec<ScanHit> {
+        self.scan_checked(data).unwrap_or_default()
+    }
+    fn scan_inner(&self, data: &[u8]) -> Vec<ScanHit> {
         let digest = sha256_hex(data);
         match self.hashes.get(&digest) {
             Some(id) => vec![ScanHit {
@@ -504,26 +543,57 @@ impl HashSignatureScanner {
 /// Literal byte-pattern scanner. NOT YARA (no rules/conditions); bounded.
 pub struct BytePatternScanner {
     patterns: Vec<(String, Vec<u8>)>,
+    by_id: HashMap<String, Vec<u8>>,
+    by_bytes: HashSet<Vec<u8>>,
     max_patterns: usize,
     max_pattern_bytes: usize,
+    pub max_scan_bytes: usize,
 }
 
 impl BytePatternScanner {
     pub fn new(max_patterns: usize, max_pattern_bytes: usize) -> Self {
         Self {
             patterns: Vec::new(),
+            by_id: HashMap::new(),
+            by_bytes: HashSet::new(),
             max_patterns: if max_patterns == 0 { 100_000 } else { max_patterns },
             max_pattern_bytes: if max_pattern_bytes == 0 { 4096 } else { max_pattern_bytes },
+            max_scan_bytes: MAX_SCAN_BYTES,
         }
     }
+    /// Same duplicate rule as the hash scanner; pattern bytes are copied.
     pub fn add(&mut self, id: &str, pattern: &[u8]) -> bool {
-        if pattern.is_empty() || pattern.len() > self.max_pattern_bytes || self.patterns.len() >= self.max_patterns {
+        if !valid_signature_id(id) || pattern.is_empty() || pattern.len() > self.max_pattern_bytes {
             return false;
         }
-        self.patterns.push((id.to_string(), pattern.to_vec()));
+        if let Some(existing) = self.by_id.get(id) {
+            return existing.as_slice() == pattern;
+        }
+        if self.by_bytes.contains(pattern) || self.patterns.len() >= self.max_patterns {
+            return false;
+        }
+        let copied = pattern.to_vec();
+        self.patterns.push((id.to_string(), copied.clone()));
+        self.by_id.insert(id.to_string(), copied.clone());
+        self.by_bytes.insert(copied);
         true
     }
+    pub fn scan_checked(&self, data: &[u8]) -> Result<Vec<ScanHit>, String> {
+        if data.len() > self.max_scan_bytes {
+            return Err(format!(
+                "nova-byte-patterns: {} bytes exceeds maxScanBytes {}",
+                data.len(),
+                self.max_scan_bytes
+            ));
+        }
+        Ok(self.scan_inner(data))
+    }
+    /// Legacy infallible scan; oversize returns no hits — not "clean".
+    /// Hosts use `scan_checked`.
     pub fn scan(&self, data: &[u8]) -> Vec<ScanHit> {
+        self.scan_checked(data).unwrap_or_default()
+    }
+    fn scan_inner(&self, data: &[u8]) -> Vec<ScanHit> {
         let mut hits = Vec::new();
         for (id, pat) in &self.patterns {
             if data.len() >= pat.len() {
@@ -633,5 +703,25 @@ mod tests {
         let tok = "opaque-token-value";
         assert!(verify_opaque_token(tok, &hash_opaque_token(tok)));
         assert!(!verify_opaque_token("wrong", &hash_opaque_token(tok)));
+    }
+
+    #[test]
+    fn scanner_hardening() {
+        let data = b"hello EVIL-PATTERN world";
+        let mut hs = HashSignatureScanner::new(1);
+        assert!(hs.add(&sha256_hex(data), "sig-1"));
+        assert!(hs.add(&sha256_hex(data), "sig-1")); // idempotent even when full
+        assert!(!hs.add(&sha256_hex(data), "sig-2")); // conflicting re-attribution refused
+        assert!(!hs.add(&sha256_hex(b"other"), "  ")); // blank id refused
+        hs.max_scan_bytes = 4;
+        assert!(hs.scan_checked(data).is_err()); // oversize is an error, not clean
+        let mut ps = BytePatternScanner::new(0, 0);
+        assert!(ps.add("pat-1", b"EVIL-PATTERN"));
+        assert!(ps.add("pat-1", b"EVIL-PATTERN"));
+        assert!(!ps.add("pat-1", b"OTHER"));
+        assert!(!ps.add("pat-2", b"EVIL-PATTERN"));
+        assert!(!ps.add("", b"X"));
+        ps.max_scan_bytes = 4;
+        assert!(ps.scan_checked(data).is_err());
     }
 }

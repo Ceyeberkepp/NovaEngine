@@ -28,6 +28,14 @@ import (
 	"time"
 )
 
+// Hard frame bounds (v0.3.1), same constants as TS/Rust/C: no real display
+// exceeds these; they stop malformed geometry forcing giant allocations.
+const (
+	MaxFrameDimension = 16384
+	MaxFrameBytes     = 256 * 1024 * 1024
+	MaxClipboardBytes = 262144
+)
+
 // Geometry is a frame size in pixels.
 type Geometry struct {
 	Width  int
@@ -37,11 +45,14 @@ type Geometry struct {
 // ScaledGeometry fits (w,h) within maxWidth, preserving aspect, even
 // dimensions (yuv420p requirement), never upscaling.
 func ScaledGeometry(w, h, maxWidth int) Geometry {
-	if w <= 0 || h <= 0 {
+	if w <= 0 || h <= 0 || w > MaxFrameDimension || h > MaxFrameDimension {
 		return Geometry{}
 	}
 	if maxWidth <= 0 {
 		maxWidth = 1920
+	}
+	if maxWidth > MaxFrameDimension {
+		maxWidth = MaxFrameDimension
 	}
 	outW, outH := w, h
 	if w > maxWidth {
@@ -62,10 +73,12 @@ func ScaledGeometry(w, h, maxWidth int) Geometry {
 // ScaleBGRA box-downscales a packed BGRA frame to dst geometry.
 // Same-size input is returned as-is (no copy).
 func ScaleBGRA(src []byte, srcW, srcH int, dst Geometry) ([]byte, error) {
-	if srcW <= 0 || srcH <= 0 || len(src) != srcW*srcH*4 {
+	if srcW <= 0 || srcH <= 0 || srcW > MaxFrameDimension || srcH > MaxFrameDimension ||
+		int64(len(src)) != int64(srcW)*int64(srcH)*4 || len(src) > MaxFrameBytes {
 		return nil, fmt.Errorf("mediaengine: bad source frame %dx%d/%d bytes", srcW, srcH, len(src))
 	}
-	if dst.Width <= 0 || dst.Height <= 0 {
+	if dst.Width <= 0 || dst.Height <= 0 || dst.Width > MaxFrameDimension || dst.Height > MaxFrameDimension ||
+		int64(dst.Width)*int64(dst.Height)*4 > MaxFrameBytes {
 		return nil, fmt.Errorf("mediaengine: bad destination geometry %+v", dst)
 	}
 	if dst.Width == srcW && dst.Height == srcH {
@@ -351,4 +364,57 @@ func ValidateSignalingMessage(m SignalingMessage, maxPayloadBytes int) bool {
 		return false
 	}
 	return m.SessionID != "" && len(m.SessionID) <= 128 && len(m.Payload) <= maxPayloadBytes
+}
+
+// AudioChannelRequest / ClipboardSyncRequest are the typed seam shapes
+// (v0.3.1): hosts validate + consent-gate now so the wire shape is fixed
+// before native audio/clipboard lands. Validation is real; the channels
+// are still NOT implemented (ReportMediaCapabilities stays false with
+// reasons) and no function here reports audio/clipboard success.
+type AudioChannelRequest struct {
+	SessionID      string
+	Consent        bool   // must be explicitly true; never assumed
+	Direction      string // "host_to_client" | "client_to_host"
+	Codec          string // "opus" only
+	SampleRateHz   int    // 8000|16000|24000|44100|48000
+	Channels       int    // 1|2
+	MaxBitrateKbps int    // 16..256
+}
+
+func ValidateAudioChannelRequest(r AudioChannelRequest) bool {
+	if r.SessionID == "" || len(r.SessionID) > 128 || !r.Consent {
+		return false
+	}
+	if r.Direction != "host_to_client" && r.Direction != "client_to_host" {
+		return false
+	}
+	if r.Codec != "opus" || (r.Channels != 1 && r.Channels != 2) {
+		return false
+	}
+	switch r.SampleRateHz {
+	case 8000, 16000, 24000, 44100, 48000:
+	default:
+		return false
+	}
+	return r.MaxBitrateKbps >= 16 && r.MaxBitrateKbps <= 256
+}
+
+type ClipboardSyncRequest struct {
+	SessionID string
+	Consent   bool   // must be explicitly true
+	Direction string // "host_to_client" | "client_to_host" | "bidirectional"
+	Format    string // "text/plain" only; files are a separate host feature
+	MaxBytes  int    // 1..MaxClipboardBytes
+}
+
+func ValidateClipboardSyncRequest(r ClipboardSyncRequest) bool {
+	if r.SessionID == "" || len(r.SessionID) > 128 || !r.Consent {
+		return false
+	}
+	switch r.Direction {
+	case "host_to_client", "client_to_host", "bidirectional":
+	default:
+		return false
+	}
+	return r.Format == "text/plain" && r.MaxBytes >= 1 && r.MaxBytes <= MaxClipboardBytes
 }

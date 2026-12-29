@@ -9,9 +9,10 @@ import {
   sessionStillValid, generateOpaqueToken, hashOpaqueToken, verifyOpaqueToken,
   normalizeIndicator, IocMatcher, HashSignatureScanner, BytePatternScanner,
   scanWithScanners, createWatermark, verifyWatermark, createSecurityEngine,
+  validateAudioChannelRequest, validateClipboardSyncRequest, MAX_CLIPBOARD_BYTES,
 } from "../dist/index.js";
 
-test("version 0.3.0 media+security", () => assert.equal(NOVA_ENGINE_VERSION, "0.3.0"));
+test("version 0.3.1 media+security", () => assert.equal(NOVA_ENGINE_VERSION, "0.3.1"));
 
 test("media geometry: 4K->1080p, odd evened, no upscale, invalid zero", () => {
   assert.deepEqual(scaledGeometry(3840, 2160, 1920), { width: 1920, height: 1080 });
@@ -185,4 +186,62 @@ test("watermark HMAC verify; security facade capabilities honest seams", () => {
   assert.ok(caps.seams.some(x => x.includes("YARA")));
   assert.equal(sec.severity.route(7, 1).route, "human");
   assert.equal(sec.severity.route(3, 1).route, "ai");
+});
+
+test("v0.3.1 frame bounds: oversize geometry refused, never allocated", () => {
+  assert.deepEqual(scaledGeometry(20000, 100, 1920), { width: 0, height: 0 });
+  const src = new Uint8Array(16);
+  assert.throws(() => scaleBGRA(src, 2, 2, { width: 20000, height: 2 }));
+  assert.throws(() => scaleBGRA(src, 2.5, 2, { width: 1, height: 1 }));
+});
+
+test("v0.3.1 audio/clipboard seam validation: consent explicit, still not implemented", async () => {
+  const audio = { sessionId: "s1", consent: true, direction: "host_to_client", codec: "opus",
+    sampleRateHz: 48000, channels: 2, maxBitrateKbps: 128 };
+  assert.equal(validateAudioChannelRequest(audio).ok, true);
+  assert.equal(validateAudioChannelRequest({ ...audio, consent: "yes" }).ok, false);
+  assert.equal(validateAudioChannelRequest({ ...audio, sampleRateHz: 11025 }).ok, false);
+  assert.equal(validateAudioChannelRequest({ ...audio, maxBitrateKbps: 999 }).ok, false);
+  const clip = { sessionId: "s1", consent: true, direction: "bidirectional",
+    format: "text/plain", maxBytes: MAX_CLIPBOARD_BYTES };
+  assert.equal(validateClipboardSyncRequest(clip).ok, true);
+  assert.equal(validateClipboardSyncRequest({ ...clip, maxBytes: MAX_CLIPBOARD_BYTES + 1 }).ok, false);
+  assert.equal(validateClipboardSyncRequest({ ...clip, format: "text/html" }).ok, false);
+  const m = createMediaEngine();
+  // Valid request still honestly not implemented; invalid is refused first.
+  assert.deepEqual(await m.audio.start(audio), { ok: false, reason: "audio_not_implemented" });
+  assert.deepEqual(await m.audio.start({}), { ok: false, reason: "invalid_audio_request" });
+  assert.deepEqual(await m.clipboard.sync(clip), { ok: false, reason: "clipboard_not_implemented" });
+  assert.deepEqual(await m.clipboard.sync({}), { ok: false, reason: "invalid_clipboard_request" });
+});
+
+test("v0.3.1 scanner hardening: duplicates, blank ids, copy, oversize never clean", async () => {
+  const data = Buffer.from("hello EVIL-PATTERN world");
+  const digest = createHash("sha256").update(data).digest("hex");
+  const hs = new HashSignatureScanner([], { maxSignatures: 1 });
+  assert.equal(hs.add(digest, "sig-1"), true);
+  assert.equal(hs.add(digest, "sig-1"), true); // idempotent even when full
+  assert.equal(hs.add(digest, "sig-2"), false); // no silent re-attribution
+  assert.equal(hs.add(createHash("sha256").update("x").digest("hex"), "  "), false);
+  const ps = new BytePatternScanner();
+  const pat = Buffer.from("EVIL-PATTERN");
+  assert.equal(ps.add("pat-1", pat), true);
+  pat.fill(0x58); // caller mutation must not change the loaded signature
+  assert.equal(ps.scan(data).length, 1);
+  assert.equal(ps.add("pat-1", "EVIL-PATTERN"), true);
+  assert.equal(ps.add("pat-1", "OTHER"), false);
+  assert.equal(ps.add("pat-2", "EVIL-PATTERN"), false);
+  assert.equal(ps.add("", "X"), false);
+  // Empty data: pattern scanner finds nothing; hash scanner matches only a
+  // real empty-input signature (none loaded here) — no invented hits.
+  assert.deepEqual(ps.scan(Buffer.alloc(0)), []);
+  assert.deepEqual(hs.scan(Buffer.alloc(0)), []);
+  // Oversize: direct scan throws; aggregate reports errored + oversize.
+  const small = new BytePatternScanner([{ id: "p", pattern: "EVIL" }], { maxScanBytes: 4 });
+  assert.throws(() => small.scan(data), RangeError);
+  const agg = await scanWithScanners([hs, ps], data, { maxBytes: 4 });
+  assert.equal(agg.oversize, true); assert.equal(agg.clean, false);
+  assert.deepEqual(agg.errored, ["nova-hash-signatures", "nova-byte-patterns"]);
+  const okAgg = await scanWithScanners([hs, ps], data);
+  assert.equal(okAgg.oversize, false); assert.equal(okAgg.hits.length, 2);
 });
