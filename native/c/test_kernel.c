@@ -60,7 +60,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.2.2") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.0") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */
@@ -91,6 +91,35 @@ static int run_tests(void) {
     char tiny[4];
     CHECK(nova_redact_secrets("password=hunter2", tiny, sizeof(tiny)) == -1);
     CHECK(nova_redact_secrets(NULL, tiny, sizeof(tiny)) == -1);
+
+    /* Media engine kernel steps */
+    int ow = 0, oh = 0;
+    CHECK(nova_scaled_geometry(3840, 2160, 1920, &ow, &oh) == 0 && ow == 1920 && oh == 1080);
+    CHECK(nova_scaled_geometry(1365, 767, 1920, &ow, &oh) == 0 && ow == 1364 && oh == 766);
+    CHECK(nova_scaled_geometry(0, 767, 1920, &ow, &oh) == -1);
+    unsigned char frame[16] = {0,10,20,255, 40,50,60,255, 80,90,100,255, 120,130,140,255};
+    unsigned char scaled[4] = {0,0,0,0};
+    CHECK(nova_scale_bgra(frame, 2, 2, scaled, 1, 1) == 0);
+    CHECK(scaled[0] == 60 && scaled[1] == 70 && scaled[2] == 80 && scaled[3] == 255);
+    CHECK(nova_scale_bgra(NULL, 2, 2, scaled, 1, 1) == -1);
+    CHECK(nova_aimd_next_kbps(2500, 0.20, 300, 8000) == 1750);
+    CHECK(nova_aimd_next_kbps(1750, 0.0, 300, 8000) == 1925);
+    CHECK(nova_aimd_next_kbps(300, 0.9, 300, 8000) == 300);
+    CHECK(nova_aimd_next_kbps(2500, -1.0, 300, 8000) == 2500);
+
+    /* Security engine kernel steps */
+    nova_lockout lk = {0, 0, 0, 0};
+    CHECK(nova_lockout_record_failure(&lk, 3, 1000, 10000, 5000, 0) == 0);
+    CHECK(nova_lockout_record_failure(&lk, 3, 1000, 10000, 5000, 100) == 0);
+    CHECK(nova_lockout_record_failure(&lk, 3, 1000, 10000, 5000, 200) == 1000);
+    int64_t retry = 0;
+    CHECK(nova_lockout_is_locked(&lk, 500, &retry) == 1 && retry == 700);
+    CHECK(nova_lockout_record_failure(&lk, 3, 1000, 10000, 5000, 1300) == 2000);
+    CHECK(nova_lockout_record_failure(NULL, 3, 1000, 10000, 5000, 0) == -1);
+    const unsigned char *hay = (const unsigned char *)"hello EVIL-PATTERN world";
+    CHECK(nova_pattern_find(hay, 24, (const unsigned char *)"EVIL-PATTERN", 12) == 6);
+    CHECK(nova_pattern_find(hay, 24, (const unsigned char *)"absent", 6) == -1);
+    CHECK(nova_pattern_find(hay, 24, (const unsigned char *)"", 0) == -1);
 
     if (failures == 0) printf("C kernel tests: all passed\n");
     return failures ? 1 : 0;

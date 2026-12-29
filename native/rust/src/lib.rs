@@ -17,12 +17,16 @@
 //! fail-closed for new keys when full (only fully-refilled buckets evict).
 
 pub mod cache;
+pub mod media;
+pub mod security_engine;
 pub mod ffi;
 pub mod security;
 pub mod smart;
 
 pub use cache::{CacheStats, NovaCache};
 pub use security::{redact_secrets, timing_safe_equal, RateLimiter};
+pub use media::{report_media_capabilities, scale_bgra, scaled_geometry, BitrateController, FramePacer, Geometry, LatestFrameSlot, MediaCapabilities};
+pub use security_engine::{verify_audit_chain, AuditHashChain, BytePatternScanner, HashSignatureScanner, IndicatorType, IocMatcher, LockoutGuard, LockoutOptions, LockoutState};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.2.2";
+pub const NOVA_ENGINE_VERSION: &str = "0.3.0";

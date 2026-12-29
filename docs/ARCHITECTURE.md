@@ -38,6 +38,8 @@ Do not integrate, do not touch.
 | `updates` | Ed25519-signed update manifests, artifact SHA-256 verify, semver compare, deterministic staged-rollout buckets, `decideUpdate`. |
 | `licensing` | Hooks only: `DeviceCapGuard` (15-device unlicensed default, expiry fallback), `verifyIntegrity` hash-manifest check. Enforcement stays compiled into host apps. |
 | `smart` | `BaselineAnomaly` (EWMA + z-score), `DispositionLearner` (operator-outcome learning, Laplace-smoothed confidence), `SeverityRouter` (AI 1–6, human 7+, low-confidence escalates). Deterministic, explainable, no fake AI. |
+| `media` (v0.3.0) | Nova Media Engine: BGRA frame scaling, AIMD adaptive bitrate, pacing/latest-frame slot, RTCStats loss math, encoder seam (libx264 named, hardwareEncode false), honest capabilities, TURN/signaling validation, audio/clipboard seams. See `docs/MEDIA-ENGINE.md`. |
+| `security-engine` (v0.3.0) | Nova Security Engine: bounded fail-closed lockout, audit hash chain, auth/session token separation, IOC matching, hash/byte-pattern scanning, watermark HMAC. Feeds/YARA/signature DBs are host seams. See `docs/SECURITY-ENGINE.md`. |
 
 ## Public-network core (`network.ts`)
 
@@ -62,7 +64,7 @@ Per-app deployment patterns are in `docs/ROLLOUT.md`.
 
 Semver. `0.x`: minor = new primitives/features, patch = fixes; breaking
 interface changes bump minor and are called out in `CHANGELOG.md` with the
-adapter migration. Hosts pin exact versions (`"@cyverax/nova-engine": "0.2.0"`,
+adapter migration. Hosts pin exact versions (`"@cyverax/nova-engine": "0.3.0"`,
 no `^`) until 1.0. Each release: tag `vX.Y.Z`, changelog entry, benchmark run
 recorded. Distribution until a private registry exists: vendored tarball /
 git dependency on the private repo — host installers must keep working

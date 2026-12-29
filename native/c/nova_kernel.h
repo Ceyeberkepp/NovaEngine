@@ -73,6 +73,49 @@ int nova_severity_route_ai(double severity, double confidence,
  * insufficient out_cap. */
 long nova_redact_secrets(const char *in, char *out, size_t out_cap);
 
+/* ---- Nova Media Engine kernel steps (v0.3.0; mirror src/media.ts) ---- */
+
+/* Fit (w,h) within max_width (<=0 => 1920), aspect preserved, even
+ * dimensions, never upscale. Writes out_w/out_h; 0 on invalid input. */
+int nova_scaled_geometry(int w, int h, int max_width, int *out_w, int *out_h);
+
+/* Box-downscale packed BGRA src (src_w x src_h) into caller-owned dst
+ * (dst_w x dst_h, dst_w*dst_h*4 bytes). Same-size copies. 0 ok, -1 bad. */
+int nova_scale_bgra(const unsigned char *src, int src_w, int src_h,
+                    unsigned char *dst, int dst_w, int dst_h);
+
+/* AIMD adaptive-bitrate step: loss>0.10 cut 30%, >0.02 cut 15%,
+ * <=0.001 probe +10%, else hold; clamped [min_kbps,max_kbps].
+ * Stateless: caller owns cooldown (see TS/Go/Rust BitrateController). */
+int nova_aimd_next_kbps(int target_kbps, double loss, int min_kbps, int max_kbps);
+
+/* ---- Nova Security Engine kernel steps (v0.3.0) ---- */
+
+typedef struct {
+    int64_t failures;
+    int64_t locked_until_ms;
+    int64_t last_failure_ms;
+    int64_t lock_episodes;
+} nova_lockout;
+
+/* Record one failure on caller-resolved state (zero-initialize). Returns
+ * lock duration ms if this failure locks (or remaining ms if already
+ * locked), 0 if not locked, -1 on NULL/invalid config. Caller owns the
+ * bounded key table with the same eviction rule as the token bucket:
+ * evict only aged-out unlocked entries, else deny new keys fail-closed. */
+int64_t nova_lockout_record_failure(nova_lockout *state, int64_t max_failures,
+                                    int64_t base_lock_ms, int64_t max_lock_ms,
+                                    int64_t failure_window_ms, int64_t now_ms);
+
+/* 1 if locked at now_ms (retry_after_ms_out may be NULL), else 0. */
+int nova_lockout_is_locked(const nova_lockout *state, int64_t now_ms,
+                           int64_t *retry_after_ms_out);
+
+/* Literal byte-pattern search (signature scanning step; NOT YARA).
+ * Returns offset of first match, -1 if absent/invalid. */
+long nova_pattern_find(const unsigned char *data, size_t data_len,
+                       const unsigned char *pattern, size_t pattern_len);
+
 const char *nova_kernel_version(void);
 
 #ifdef __cplusplus
