@@ -1,0 +1,170 @@
+// Nova Engine handshake / capability negotiation (v0.3.2).
+//
+// Why: apps re-pin the engine deliberately, one at a time. Before a host
+// adapter trusts a pinned copy it must prove the copy is the version and
+// capability set it was built against — a stale vendored copy or a wrong
+// pin must fail closed at startup, never silently degrade (e.g. a host
+// believing audio exists when the engine reports audio_not_implemented).
+//
+// Semantics are identical in TypeScript, Go (native/go/handshake.go),
+// Rust (native/rust/src/handshake.rs) and C (native/c nova_handshake_*),
+// and are pinned by conformance/vectors.json, asserted in all four test
+// suites. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus —
+// it has its own engine and must not integrate this package.
+
+/** Engine version this build reports. Kept in lockstep with
+ *  NOVA_ENGINE_VERSION (src/index.ts) and the Go/Rust/C constants;
+ *  the conformance fixture asserts all four agree. */
+export const ENGINE_VERSION = "0.3.2";
+
+/** Capabilities this engine actually implements. A host may require any
+ *  of these; negotiation succeeds only if every required capability is
+ *  in this list. Order is canonical: negotiated sets are reported in
+ *  this order regardless of request order. */
+export const ENGINE_CAPABILITIES = [
+  "core.pipeline",
+  "core.cache",
+  "core.scheduler",
+  "core.resilience",
+  "core.observability",
+  "core.network",
+  "core.updates",
+  "core.licensing",
+  "core.smart",
+  "core.rate_limit",
+  "media.video",
+  "media.adaptive_bitrate",
+  "media.frame_pacing",
+  "media.turn_credentials",
+  "media.signaling_validation",
+  "security.lockout",
+  "security.audit_chain",
+  "security.tokens",
+  "security.ioc_matcher",
+  "security.scanners",
+  "security.watermark",
+  "security.redaction",
+] as const;
+export type EngineCapability = (typeof ENGINE_CAPABILITIES)[number];
+
+/** Known capability names the engine does NOT implement. Requiring one
+ *  fails negotiation with capability_not_implemented (distinct from an
+ *  unknown name, which fails with unknown_required_capability) so a host
+ *  can tell "engine too old / feature not built" from "typo". Audio and
+ *  clipboard stay here until implemented and proven on a real machine;
+ *  their request shapes are validated (src/media.ts) but the channels
+ *  report audio_not_implemented / clipboard_not_implemented. Threat-intel
+ *  feeds, a YARA engine, and signature databases are host-loaded seams,
+ *  not engine capabilities, and are listed so no host mistakes the seam
+ *  for a shipped feature. */
+export const ENGINE_NOT_IMPLEMENTED_CAPABILITIES = [
+  "media.audio",
+  "media.clipboard",
+  "media.hardware_encode",
+  "security.threat_intel_feeds",
+  "security.yara",
+  "security.signature_databases",
+] as const;
+
+/** Bound on a handshake request: more required capabilities than this is
+ *  refused fail-closed (the real set above is far smaller). */
+export const MAX_REQUIRED_CAPABILITIES = 64;
+
+export interface HandshakeRequest {
+  /** Minimum engine version the host was built against, "MAJOR.MINOR.PATCH".
+   *  Major must match the engine major exactly; the minimum must not be
+   *  newer than the engine. Omit to accept any version of this major. */
+  minVersion?: string;
+  /** Capabilities the host requires. Every one must be implemented. */
+  requiredCapabilities?: readonly string[];
+}
+
+export type HandshakeReason =
+  | "ok"
+  | "invalid_version_request"
+  | "version_major_mismatch"
+  | "engine_too_old"
+  | "too_many_required_capabilities"
+  | "unknown_required_capability"
+  | "capability_not_implemented";
+
+export interface HandshakeResult {
+  ok: boolean;
+  reason: HandshakeReason;
+  /** Version this engine reports, always present (even on failure) so a
+   *  host can log exactly which pin it actually loaded. */
+  engineVersion: string;
+  /** Required capabilities granted, in canonical ENGINE_CAPABILITIES
+   *  order, de-duplicated. Empty unless ok. */
+  negotiatedCapabilities: string[];
+  /** The offending capability name on capability failures, else null. */
+  offendingCapability: string | null;
+}
+
+function parseVersion(v: unknown): [number, number, number] | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/.exec(v);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+/** Negotiate a host handshake against this engine. Fails closed on a
+ *  malformed version request, a major-version mismatch, a minimum newer
+ *  than the engine, an oversized requirement list, an unknown required
+ *  capability, or a required capability that is not implemented
+ *  (media.audio / media.clipboard included). Never grants a capability
+ *  the engine does not implement. */
+export function negotiateHandshake(request: HandshakeRequest = {}): HandshakeResult {
+  const fail = (reason: HandshakeReason, offendingCapability: string | null = null): HandshakeResult =>
+    ({ ok: false, reason, engineVersion: ENGINE_VERSION, negotiatedCapabilities: [], offendingCapability });
+
+  const engine = parseVersion(ENGINE_VERSION)!;
+  if (request.minVersion !== undefined) {
+    const min = parseVersion(request.minVersion);
+    if (!min) return fail("invalid_version_request");
+    if (min[0] !== engine[0]) return fail("version_major_mismatch");
+    if (min[1] > engine[1] || (min[1] === engine[1] && min[2] > engine[2]))
+      return fail("engine_too_old");
+  }
+
+  const required = request.requiredCapabilities ?? [];
+  if (!Array.isArray(required)) return fail("unknown_required_capability");
+  if (required.length > MAX_REQUIRED_CAPABILITIES)
+    return fail("too_many_required_capabilities");
+
+  const implemented = new Set<string>(ENGINE_CAPABILITIES);
+  const notImplemented = new Set<string>(ENGINE_NOT_IMPLEMENTED_CAPABILITIES);
+  const granted = new Set<string>();
+  for (const cap of required) {
+    if (typeof cap !== "string" || cap.length === 0 || cap.length > 128)
+      return fail("unknown_required_capability", typeof cap === "string" ? cap : null);
+    if (notImplemented.has(cap)) return fail("capability_not_implemented", cap);
+    if (!implemented.has(cap)) return fail("unknown_required_capability", cap);
+    granted.add(cap);
+  }
+
+  return {
+    ok: true,
+    reason: "ok",
+    engineVersion: ENGINE_VERSION,
+    negotiatedCapabilities: ENGINE_CAPABILITIES.filter((c) => granted.has(c)),
+    offendingCapability: null,
+  };
+}
+
+/** The hello a host adapter logs/surfaces at startup: exact engine
+ *  version plus the full implemented and not-implemented capability
+ *  lists, verbatim. Audio/clipboard appear only under notImplemented. */
+export function engineHello(): {
+  engine: string;
+  version: string;
+  capabilities: string[];
+  notImplemented: string[];
+} {
+  return {
+    engine: "nova-engine",
+    version: ENGINE_VERSION,
+    capabilities: [...ENGINE_CAPABILITIES],
+    notImplemented: [...ENGINE_NOT_IMPLEMENTED_CAPABILITIES],
+  };
+}

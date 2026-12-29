@@ -1,0 +1,282 @@
+package nova
+
+// Cross-language conformance: asserts ../../conformance/vectors.json
+// exactly. The same fixture is asserted by the TS, Rust and C suites,
+// so an app re-pin proves parity across ports, not just compilation.
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+)
+
+type conformanceVectors struct {
+	EngineVersion  string   `json:"engineVersion"`
+	Capabilities   []string `json:"capabilities"`
+	NotImplemented []string `json:"notImplementedCapabilities"`
+	Handshake      []struct {
+		MinVersion *string  `json:"minVersion"`
+		Required   []string `json:"required"`
+		OK         bool     `json:"ok"`
+		Reason     string   `json:"reason"`
+		Negotiated []string `json:"negotiated"`
+		Offending  string   `json:"offending"`
+	} `json:"handshake"`
+	Geometry []struct {
+		W, H, MaxWidth, OutW, OutH int
+	} `json:"geometry"`
+	Scale struct {
+		Src      []byte `json:"src"`
+		Expected []byte `json:"expected"`
+	} `json:"scaleBgra2x2To1x1"`
+	AIMD []struct {
+		TargetKbps   int     `json:"targetKbps"`
+		Loss         float64 `json:"loss"`
+		MinKbps      int     `json:"minKbps"`
+		MaxKbps      int     `json:"maxKbps"`
+		ExpectedKbps int     `json:"expectedKbps"`
+	} `json:"aimd"`
+	LossFraction []struct {
+		PrevReceived int64    `json:"prevReceived"`
+		PrevLost     int64    `json:"prevLost"`
+		CurReceived  int64    `json:"curReceived"`
+		CurLost      int64    `json:"curLost"`
+		Expected     *float64 `json:"expected"`
+	} `json:"lossFraction"`
+	Lockout struct {
+		MaxFailures     int   `json:"maxFailures"`
+		BaseLockMs      int64 `json:"baseLockMs"`
+		MaxLockMs       int64 `json:"maxLockMs"`
+		FailureWindowMs int64 `json:"failureWindowMs"`
+		Steps           []struct {
+			NowMs        int64 `json:"nowMs"`
+			Locked       bool  `json:"locked"`
+			RetryAfterMs int64 `json:"retryAfterMs"`
+			Failures     int   `json:"failures"`
+		} `json:"steps"`
+	} `json:"lockout"`
+	AuditChain struct {
+		Seq          int64  `json:"seq"`
+		TsMs         int64  `json:"tsMs"`
+		Actor        string `json:"actor"`
+		Action       string `json:"action"`
+		Details      string `json:"details"`
+		PrevHash     string `json:"prevHash"`
+		ExpectedHash string `json:"expectedHash"`
+	} `json:"auditChain"`
+	ScannerBounds struct {
+		MaxScanBytes      int    `json:"maxScanBytes"`
+		MaxFrameDimension int    `json:"maxFrameDimension"`
+		MaxFrameBytes     int    `json:"maxFrameBytes"`
+		MaxClipboardBytes int    `json:"maxClipboardBytes"`
+		PatternHaystack   string `json:"patternHaystack"`
+		Pattern           string `json:"pattern"`
+		PatternOffset     int    `json:"patternOffset"`
+	} `json:"scannerBounds"`
+	MediaSeams struct {
+		AudioValid             AudioChannelRequest  `json:"audioValid"`
+		AudioNoConsentValid    bool                 `json:"audioNoConsentValid"`
+		ClipboardValid         ClipboardSyncRequest `json:"clipboardValid"`
+		ClipboardOversizeValid bool                 `json:"clipboardOversizeValid"`
+		AudioReason            string               `json:"audioReason"`
+		ClipboardReason        string               `json:"clipboardReason"`
+		HardwareEncode         bool                 `json:"hardwareEncode"`
+	} `json:"mediaSeams"`
+}
+
+func loadVectors(t *testing.T) conformanceVectors {
+	t.Helper()
+	raw, err := os.ReadFile("../../conformance/vectors.json")
+	if err != nil {
+		t.Fatalf("read conformance fixture: %v", err)
+	}
+	// Geometry keys are lowercase in the fixture; decode via a shadow.
+	var v conformanceVectors
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("parse conformance fixture: %v", err)
+	}
+	var shadow struct {
+		Geometry []struct {
+			W        int `json:"w"`
+			H        int `json:"h"`
+			MaxWidth int `json:"maxWidth"`
+			OutW     int `json:"outW"`
+			OutH     int `json:"outH"`
+		} `json:"geometry"`
+		MediaSeams struct {
+			AudioValid struct {
+				SessionID      string `json:"sessionId"`
+				Consent        bool   `json:"consent"`
+				Direction      string `json:"direction"`
+				Codec          string `json:"codec"`
+				SampleRateHz   int    `json:"sampleRateHz"`
+				Channels       int    `json:"channels"`
+				MaxBitrateKbps int    `json:"maxBitrateKbps"`
+			} `json:"audioValid"`
+			ClipboardValid struct {
+				SessionID string `json:"sessionId"`
+				Consent   bool   `json:"consent"`
+				Direction string `json:"direction"`
+				Format    string `json:"format"`
+				MaxBytes  int    `json:"maxBytes"`
+			} `json:"clipboardValid"`
+		} `json:"mediaSeams"`
+	}
+	if err := json.Unmarshal(raw, &shadow); err != nil {
+		t.Fatalf("parse conformance shadow: %v", err)
+	}
+	v.Geometry = nil
+	for _, g := range shadow.Geometry {
+		v.Geometry = append(v.Geometry, struct{ W, H, MaxWidth, OutW, OutH int }{g.W, g.H, g.MaxWidth, g.OutW, g.OutH})
+	}
+	a := shadow.MediaSeams.AudioValid
+	v.MediaSeams.AudioValid = AudioChannelRequest{a.SessionID, a.Consent, a.Direction, a.Codec, a.SampleRateHz, a.Channels, a.MaxBitrateKbps}
+	c := shadow.MediaSeams.ClipboardValid
+	v.MediaSeams.ClipboardValid = ClipboardSyncRequest{c.SessionID, c.Consent, c.Direction, c.Format, c.MaxBytes}
+	return v
+}
+
+func TestConformanceVersionAndCapabilities(t *testing.T) {
+	v := loadVectors(t)
+	if Version != v.EngineVersion {
+		t.Fatalf("Version %q != fixture %q", Version, v.EngineVersion)
+	}
+	if !reflect.DeepEqual(EngineCapabilities, v.Capabilities) {
+		t.Fatalf("capabilities drift: %v vs %v", EngineCapabilities, v.Capabilities)
+	}
+	if !reflect.DeepEqual(EngineNotImplementedCapabilities, v.NotImplemented) {
+		t.Fatalf("not-implemented drift: %v vs %v", EngineNotImplementedCapabilities, v.NotImplemented)
+	}
+	hello := Hello()
+	if hello.Version != v.EngineVersion || hello.Engine != "nova-engine" {
+		t.Fatalf("hello = %+v", hello)
+	}
+}
+
+func TestConformanceHandshake(t *testing.T) {
+	v := loadVectors(t)
+	for _, c := range v.Handshake {
+		min := ""
+		if c.MinVersion != nil {
+			min = *c.MinVersion
+		}
+		r := NegotiateHandshake(HandshakeRequest{MinVersion: min, RequiredCapabilities: c.Required})
+		if r.OK != c.OK || r.Reason != c.Reason || r.EngineVersion != v.EngineVersion {
+			t.Fatalf("handshake %+v = %+v", c, r)
+		}
+		got := r.NegotiatedCapabilities
+		if got == nil {
+			got = []string{}
+		}
+		want := c.Negotiated
+		if want == nil {
+			want = []string{}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("handshake %+v negotiated %v want %v", c, got, want)
+		}
+		if c.Offending != "" && r.OffendingCapability != c.Offending {
+			t.Fatalf("handshake %+v offending %q want %q", c, r.OffendingCapability, c.Offending)
+		}
+	}
+	tooMany := make([]string, MaxRequiredCapabilities+1)
+	for i := range tooMany {
+		tooMany[i] = "core.pipeline"
+	}
+	if r := NegotiateHandshake(HandshakeRequest{RequiredCapabilities: tooMany}); r.OK || r.Reason != "too_many_required_capabilities" {
+		t.Fatalf("oversized handshake = %+v", r)
+	}
+}
+
+func TestConformanceMediaVectors(t *testing.T) {
+	v := loadVectors(t)
+	for _, g := range v.Geometry {
+		if got := ScaledGeometry(g.W, g.H, g.MaxWidth); got != (Geometry{g.OutW, g.OutH}) {
+			t.Fatalf("geometry %+v = %+v", g, got)
+		}
+	}
+	out, err := ScaleBGRA(v.Scale.Src, 2, 2, Geometry{1, 1})
+	if err != nil || !reflect.DeepEqual(out, v.Scale.Expected) {
+		t.Fatalf("scale = %v err=%v", out, err)
+	}
+	for _, a := range v.AIMD {
+		c := NewBitrateController(a.TargetKbps, a.MinKbps, a.MaxKbps)
+		if got := c.OnLossFraction(a.Loss, time.UnixMilli(1000)); got != a.ExpectedKbps {
+			t.Fatalf("aimd %+v = %d", a, got)
+		}
+	}
+	for _, l := range v.LossFraction {
+		got, ok := LossFractionFromStats(
+			RtpStatsSample{l.PrevReceived, l.PrevLost}, RtpStatsSample{l.CurReceived, l.CurLost})
+		if l.Expected == nil {
+			if ok {
+				t.Fatalf("loss %+v = %v, want not-ok", l, got)
+			}
+		} else if !ok || got != *l.Expected {
+			t.Fatalf("loss %+v = %v ok=%v", l, got, ok)
+		}
+	}
+}
+
+func TestConformanceSecurityVectors(t *testing.T) {
+	v := loadVectors(t)
+	g := NewLockoutGuard(LockoutOptions{
+		MaxFailures: v.Lockout.MaxFailures, BaseLockMs: v.Lockout.BaseLockMs,
+		MaxLockMs: v.Lockout.MaxLockMs, FailureWindowMs: v.Lockout.FailureWindowMs,
+	})
+	for _, s := range v.Lockout.Steps {
+		st := g.RecordFailure("device-01", s.NowMs)
+		if st.Locked != s.Locked || st.RetryAfterMs != s.RetryAfterMs || st.Failures != s.Failures {
+			t.Fatalf("lockout step %+v = %+v", s, st)
+		}
+	}
+	if AuditGenesisHash != v.AuditChain.PrevHash {
+		t.Fatal("genesis hash drift")
+	}
+	if got := AuditEntryHash(v.AuditChain.Seq, v.AuditChain.TsMs, v.AuditChain.Actor,
+		v.AuditChain.Action, v.AuditChain.Details, v.AuditChain.PrevHash); got != v.AuditChain.ExpectedHash {
+		t.Fatalf("audit hash = %s want %s", got, v.AuditChain.ExpectedHash)
+	}
+	if MaxScanBytes != v.ScannerBounds.MaxScanBytes ||
+		MaxFrameDimension != v.ScannerBounds.MaxFrameDimension ||
+		MaxFrameBytes != v.ScannerBounds.MaxFrameBytes ||
+		MaxClipboardBytes != v.ScannerBounds.MaxClipboardBytes {
+		t.Fatal("scanner/frame bounds drift")
+	}
+	scanner := NewBytePatternScanner(0, 0)
+	if !scanner.Add("evil", []byte(v.ScannerBounds.Pattern)) {
+		t.Fatal("pattern add refused")
+	}
+	hits, err := scanner.Scan([]byte(v.ScannerBounds.PatternHaystack))
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("pattern scan hits=%v err=%v", hits, err)
+	}
+}
+
+func TestConformanceMediaSeamsHonest(t *testing.T) {
+	v := loadVectors(t)
+	if !ValidateAudioChannelRequest(v.MediaSeams.AudioValid) {
+		t.Fatal("valid audio request refused")
+	}
+	noConsent := v.MediaSeams.AudioValid
+	noConsent.Consent = false
+	if ValidateAudioChannelRequest(noConsent) != v.MediaSeams.AudioNoConsentValid {
+		t.Fatal("audio without consent must be invalid")
+	}
+	if !ValidateClipboardSyncRequest(v.MediaSeams.ClipboardValid) {
+		t.Fatal("valid clipboard request refused")
+	}
+	oversize := v.MediaSeams.ClipboardValid
+	oversize.MaxBytes = MaxClipboardBytes + 1
+	if ValidateClipboardSyncRequest(oversize) != v.MediaSeams.ClipboardOversizeValid {
+		t.Fatal("oversize clipboard must be invalid")
+	}
+	caps := ReportMediaCapabilities(nil)
+	if caps.Audio || caps.AudioReason != v.MediaSeams.AudioReason ||
+		caps.Clipboard || caps.ClipboardReason != v.MediaSeams.ClipboardReason ||
+		caps.HardwareEncode != v.MediaSeams.HardwareEncode {
+		t.Fatalf("capabilities dishonest: %+v", caps)
+	}
+}

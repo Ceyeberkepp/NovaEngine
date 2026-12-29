@@ -20,6 +20,7 @@ pub mod cache;
 pub mod media;
 pub mod security_engine;
 pub mod ffi;
+pub mod handshake;
 pub mod security;
 pub mod smart;
 
@@ -29,4 +30,5 @@ pub use media::{report_media_capabilities, scale_bgra, scaled_geometry, validate
 pub use security_engine::{verify_audit_chain, AuditHashChain, BytePatternScanner, HashSignatureScanner, IndicatorType, IocMatcher, LockoutGuard, LockoutOptions, LockoutState, MAX_SCAN_BYTES};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.3.1";
+pub const NOVA_ENGINE_VERSION: &str = "0.3.2";
+pub use handshake::{engine_hello, negotiate_handshake, EngineHello, HandshakeRequest, HandshakeResult, ENGINE_CAPABILITIES, ENGINE_NOT_IMPLEMENTED_CAPABILITIES, MAX_REQUIRED_CAPABILITIES};

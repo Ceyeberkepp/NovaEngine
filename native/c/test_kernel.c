@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -27,6 +28,394 @@ static void check_redact(const char *in, const char *expected) {
         printf("FAIL redact(%s) = %s, expected %s\n", in, n < 0 ? "<error>" : out, expected);
         failures++;
     }
+}
+
+
+/* ---- Cross-language conformance (v0.3.2) ----
+ * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
+ * and Rust suites assert, so a re-pin proves parity across ports. The
+ * C kernel has no SHA-256 / RTCStats loss step, so auditChain and
+ * lossFraction are skipped here (asserted in TS/Go/Rust); every kernel
+ * step C implements is asserted. Minimal sequential reader: keys are
+ * consumed in fixture order. */
+static const char *conf_cur;
+static const char *conf_buf;
+/* Anchor the cursor at a top-level section, independent of key order. */
+static int conf_section(const char *key) {
+    char pat[96];
+    snprintf(pat, sizeof(pat), "\n  \"%s\"", key);
+    const char *hit = strstr(conf_buf, pat);
+    if (!hit) { printf("FAIL conformance: section %s\n", key); failures++; return 0; }
+    conf_cur = hit + 1;
+    return 1;
+}
+/* End of the current top-level section (next 2-space-indented key). */
+static const char *conf_section_end(void) {
+    const char *hit = strstr(conf_cur, "\n  \"");
+    return hit ? hit : conf_cur + strlen(conf_cur);
+}
+/* Matching '}' for the object starting at start (fixture strings hold
+ * no braces). Field extraction resets the cursor to the object start
+ * per field, so JSON key order never matters. */
+static const char *conf_obj_end(const char *start) {
+    int depth = 0, in_str = 0;
+    for (const char *p = start; *p; p++) {
+        if (in_str) { if (*p == '"') in_str = 0; continue; }
+        if (*p == '"') in_str = 1;
+        else if (*p == '{') depth++;
+        else if (*p == '}' && --depth == 0) return p + 1;
+    }
+    return start + strlen(start);
+}
+static int conf_fail(const char *what) {
+    printf("FAIL conformance: %s\n", what);
+    failures++;
+    return 0;
+}
+static const char *conf_find(const char *key) {
+    char pat[96];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *hit = strstr(conf_cur, pat);
+    if (!hit) return NULL;
+    const char *colon = strchr(hit + strlen(pat), ':');
+    if (!colon) return NULL;
+    conf_cur = colon + 1;
+    while (*conf_cur == ' ' || *conf_cur == '\n' || *conf_cur == '\t') conf_cur++;
+    return conf_cur;
+}
+static int conf_string(const char *key, char *out, size_t cap) {
+    if (!conf_find(key)) return conf_fail(key);
+    if (strncmp(conf_cur, "null", 4) == 0) { conf_cur += 4; if (cap) out[0] = '\0'; return 2; }
+    if (*conf_cur != '"') return conf_fail(key);
+    conf_cur++;
+    size_t n = 0;
+    while (*conf_cur && *conf_cur != '"') {
+        if (n + 1 < cap) out[n++] = *conf_cur;
+        conf_cur++;
+    }
+    if (*conf_cur == '"') conf_cur++;
+    if (cap) out[n] = '\0';
+    return 1;
+}
+static long long conf_int(const char *key) {
+    if (!conf_find(key)) { conf_fail(key); return 0; }
+    char *end = NULL;
+    long long v = strtoll(conf_cur, &end, 10);
+    if (end) conf_cur = end;
+    return v;
+}
+static double conf_double(const char *key) {
+    if (!conf_find(key)) { conf_fail(key); return 0; }
+    char *end = NULL;
+    double v = strtod(conf_cur, &end);
+    if (end) conf_cur = end;
+    return v;
+}
+static int conf_bool(const char *key) {
+    if (!conf_find(key)) return conf_fail(key);
+    if (strncmp(conf_cur, "true", 4) == 0) { conf_cur += 4; return 1; }
+    if (strncmp(conf_cur, "false", 5) == 0) { conf_cur += 5; return 0; }
+    return conf_fail(key);
+}
+/* Parse a JSON string array at the cursor into out[][64]; returns count. */
+static int conf_string_array(char out[][64], int max_out) {
+    while (*conf_cur && *conf_cur != '[') conf_cur++;
+    if (*conf_cur == '[') conf_cur++;
+    int n = 0;
+    for (;;) {
+        while (*conf_cur == ' ' || *conf_cur == '\n' || *conf_cur == '\t' || *conf_cur == ',') conf_cur++;
+        if (*conf_cur == ']' || *conf_cur == '\0') { if (*conf_cur == ']') conf_cur++; break; }
+        if (*conf_cur != '"') break;
+        conf_cur++;
+        size_t len = 0;
+        while (*conf_cur && *conf_cur != '"') {
+            if (n < max_out && len < 63) out[n][len++] = *conf_cur;
+            conf_cur++;
+        }
+        if (*conf_cur == '"') conf_cur++;
+        if (n < max_out) out[n][len] = '\0';
+        n++;
+    }
+    return n;
+}
+static int conf_int_array(long long *out, int max_out) {
+    while (*conf_cur && *conf_cur != '[') conf_cur++;
+    if (*conf_cur == '[') conf_cur++;
+    int n = 0;
+    for (;;) {
+        while (*conf_cur == ' ' || *conf_cur == '\n' || *conf_cur == '\t' || *conf_cur == ',') conf_cur++;
+        if (*conf_cur == ']' || *conf_cur == '\0') { if (*conf_cur == ']') conf_cur++; break; }
+        char *end = NULL;
+        long long v = strtoll(conf_cur, &end, 10);
+        if (end == conf_cur) break;
+        conf_cur = end;
+        if (n < max_out) out[n] = v;
+        n++;
+    }
+    return n;
+}
+
+static void run_conformance(void) {
+    const char *paths[] = {"../../conformance/vectors.json",
+                           "conformance/vectors.json",
+                           "native/c/../../conformance/vectors.json"};
+    FILE *f = NULL;
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]) && !f; i++)
+        f = fopen(paths[i], "rb");
+    if (!f) { conf_fail("cannot open conformance/vectors.json"); return; }
+    static char buf[262144];
+    size_t len = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[len] = '\0';
+    conf_buf = buf;
+    conf_cur = buf;
+    char str[256], str2[256], reason[64];
+    const char *offending = NULL;
+
+    if (!conf_section("engineVersion")) return;
+    if (conf_string("engineVersion", str, sizeof(str)) == 1)
+        CHECK(strcmp(str, nova_kernel_version()) == 0);
+
+    /* Capability sets, canonical order. */
+    char caps[40][64];
+    if (!conf_section("capabilities")) return;
+    if (!conf_find("capabilities")) { conf_fail("capabilities"); return; }
+    int ncaps = conf_string_array(caps, 40);
+    CHECK(ncaps == (int)nova_capability_count());
+    for (int i = 0; i < ncaps && i < (int)nova_capability_count(); i++)
+        CHECK(strcmp(caps[i], nova_capability_name((size_t)i)) == 0);
+    if (!conf_section("notImplementedCapabilities")) return;
+    if (!conf_find("notImplementedCapabilities")) { conf_fail("notImplemented"); return; }
+    int nni = conf_string_array(caps, 40);
+    CHECK(nni == (int)nova_not_implemented_capability_count());
+    for (int i = 0; i < nni && i < (int)nova_not_implemented_capability_count(); i++)
+        CHECK(strcmp(caps[i], nova_not_implemented_capability_name((size_t)i)) == 0);
+    /* Audio/clipboard are not-implemented, never in the granted set. */
+    const char *audio_req[] = {"media.audio"};
+    CHECK(nova_negotiate_handshake(NULL, audio_req, 1, reason, sizeof(reason), &offending) == 0);
+    CHECK(strcmp(reason, "capability_not_implemented") == 0);
+    CHECK(offending && strcmp(offending, "media.audio") == 0);
+    const char *clip_req[] = {"media.clipboard"};
+    CHECK(nova_negotiate_handshake(NULL, clip_req, 1, reason, sizeof(reason), &offending) == 0);
+    CHECK(strcmp(reason, "capability_not_implemented") == 0);
+
+    /* Handshake vectors, one object at a time. */
+    if (!conf_section("handshake")) return;
+    const char *section_end = conf_section_end();
+    const char *obj = strchr(conf_cur, '{');
+    int handshake_cases = 0;
+    while (obj && obj < section_end) {
+        const char *obj_end = conf_obj_end(obj);
+        char min_version[64], want_reason[64], want_offending[64] = "";
+        char required[8][64], negotiated[8][64];
+        conf_cur = obj;
+        int min_kind = conf_string("minVersion", min_version, sizeof(min_version));
+        conf_cur = obj;
+        if (!conf_find("required")) { conf_fail("required"); return; }
+        int nreq = conf_string_array(required, 8);
+        const char *req_ptrs[8];
+        for (int i = 0; i < nreq && i < 8; i++) req_ptrs[i] = required[i];
+        conf_cur = obj;
+        int want_ok = conf_bool("ok");
+        conf_cur = obj;
+        conf_string("reason", want_reason, sizeof(want_reason));
+        conf_cur = obj;
+        if (!conf_find("negotiated")) { conf_fail("negotiated"); return; }
+        int nneg = conf_string_array(negotiated, 8);
+        const char *off_at = strstr(obj, "\"offending\"");
+        if (off_at && off_at < obj_end) {
+            conf_cur = obj;
+            conf_string("offending", want_offending, sizeof(want_offending));
+        }
+        char got_reason[64] = "";
+        const char *got_offending = NULL;
+        int got_ok = nova_negotiate_handshake(
+            min_kind == 2 ? NULL : min_version, req_ptrs, (size_t)nreq,
+            got_reason, sizeof(got_reason), &got_offending);
+        CHECK(got_ok == want_ok);
+        CHECK(strcmp(got_reason, want_reason) == 0);
+        if (want_offending[0])
+            CHECK(got_offending && strcmp(got_offending, want_offending) == 0);
+        if (want_ok) {
+            for (int i = 0; i < nneg; i++) {
+                int found = 0;
+                for (size_t j = 0; j < nova_capability_count(); j++)
+                    if (strcmp(negotiated[i], nova_capability_name(j)) == 0) found = 1;
+                CHECK(found);
+            }
+        } else {
+            CHECK(nneg == 0);
+        }
+        handshake_cases++;
+        obj = strchr(obj_end, '{');
+    }
+    CHECK(handshake_cases >= 10);
+    /* Oversized requirement list + malformed version fail closed. */
+    const char *many[65];
+    for (int i = 0; i < 65; i++) many[i] = "core.pipeline";
+    CHECK(nova_negotiate_handshake(NULL, many, 65, reason, sizeof(reason), NULL) == 0);
+    CHECK(strcmp(reason, "too_many_required_capabilities") == 0);
+    CHECK(nova_negotiate_handshake("bogus", NULL, 0, reason, sizeof(reason), NULL) == 0);
+    CHECK(strcmp(reason, "invalid_version_request") == 0);
+
+    /* Geometry vectors. */
+    if (!conf_section("geometry")) return;
+    section_end = conf_section_end();
+    obj = strchr(conf_cur, '{');
+    int geometry_cases = 0;
+    while (obj && obj < section_end) {
+        const char *obj_end = conf_obj_end(obj);
+        conf_cur = obj; long long w = conf_int("w");
+        conf_cur = obj; long long h = conf_int("h");
+        conf_cur = obj; long long maxw = conf_int("maxWidth");
+        conf_cur = obj; long long outw = conf_int("outW");
+        conf_cur = obj; long long outh = conf_int("outH");
+        int ow = -1, oh = -1;
+        int rc = nova_scaled_geometry((int)w, (int)h, (int)maxw, &ow, &oh);
+        if (outw == 0 && outh == 0) CHECK(rc == -1);
+        else CHECK(rc == 0 && ow == outw && oh == outh);
+        geometry_cases++;
+        obj = strchr(obj_end, '{');
+    }
+    CHECK(geometry_cases >= 5);
+
+    /* Scale vector. */
+    if (!conf_section("scaleBgra2x2To1x1")) return;
+    const char *scale_section = conf_cur;
+    long long src[16], expected[4];
+    conf_cur = scale_section;
+    if (!conf_find("src")) { conf_fail("src"); return; }
+    CHECK(conf_int_array(src, 16) == 16);
+    conf_cur = scale_section;
+    if (!conf_find("expected")) { conf_fail("expected"); return; }
+    CHECK(conf_int_array(expected, 4) == 4);
+    unsigned char frame[16], scaled[4] = {0, 0, 0, 0};
+    for (int i = 0; i < 16; i++) frame[i] = (unsigned char)src[i];
+    CHECK(nova_scale_bgra(frame, 2, 2, scaled, 1, 1) == 0);
+    for (int i = 0; i < 4; i++) CHECK(scaled[i] == (unsigned char)expected[i]);
+
+    /* AIMD vectors (lossFraction has no C step; skipped). */
+    if (!conf_section("aimd")) return;
+    section_end = conf_section_end();
+    obj = strchr(conf_cur, '{');
+    int aimd_cases = 0;
+    while (obj && obj < section_end) {
+        const char *obj_end = conf_obj_end(obj);
+        conf_cur = obj; long long target = conf_int("targetKbps");
+        conf_cur = obj; double loss = conf_double("loss");
+        conf_cur = obj; long long mink = conf_int("minKbps");
+        conf_cur = obj; long long maxk = conf_int("maxKbps");
+        conf_cur = obj; long long want = conf_int("expectedKbps");
+        CHECK(nova_aimd_next_kbps((int)target, loss, (int)mink, (int)maxk) == want);
+        aimd_cases++;
+        obj = strchr(obj_end, '{');
+    }
+    CHECK(aimd_cases >= 5);
+
+    /* Lockout vectors. */
+    if (!conf_section("lockout")) return;
+    const char *lock_section = conf_cur;
+    section_end = conf_section_end();
+    conf_cur = lock_section; long long max_failures = conf_int("maxFailures");
+    conf_cur = lock_section; long long base_lock = conf_int("baseLockMs");
+    conf_cur = lock_section; long long max_lock = conf_int("maxLockMs");
+    conf_cur = lock_section; long long window = conf_int("failureWindowMs");
+    /* Step objects are the ones carrying nowMs. */
+    nova_lockout lk = {0, 0, 0, 0};
+    int lockout_steps = 0;
+    const char *scan = lock_section;
+    while (scan < section_end) {
+        const char *now_at = strstr(scan, "\"nowMs\"");
+        if (!now_at || now_at > section_end) break;
+        const char *obj_start = now_at;
+        while (obj_start > lock_section && *obj_start != '{') obj_start--;
+        const char *obj_end = conf_obj_end(obj_start);
+        conf_cur = obj_start; long long now = conf_int("nowMs");
+        conf_cur = obj_start; int want_locked = conf_bool("locked");
+        conf_cur = obj_start; long long want_retry = conf_int("retryAfterMs");
+        conf_cur = obj_start; long long want_failures = conf_int("failures");
+        int64_t retry = nova_lockout_record_failure(
+            &lk, max_failures, base_lock, max_lock, window, now);
+        CHECK((retry > 0) == want_locked);
+        CHECK(retry == want_retry);
+        CHECK(lk.failures == want_failures);
+        lockout_steps++;
+        scan = obj_end;
+    }
+    CHECK(lockout_steps >= 5);
+
+    /* Scanner bounds + pattern (auditChain skipped: no C SHA-256). */
+    if (!conf_section("scannerBounds")) return;
+    const char *bounds_section = conf_cur;
+    conf_cur = bounds_section;
+    CHECK(conf_int("maxScanBytes") == (long long)NOVA_MAX_SCAN_BYTES);
+    conf_cur = bounds_section;
+    CHECK(conf_int("maxFrameDimension") == NOVA_MAX_FRAME_DIMENSION);
+    conf_cur = bounds_section;
+    CHECK(conf_int("maxFrameBytes") == (long long)NOVA_MAX_FRAME_BYTES);
+    conf_cur = bounds_section;
+    CHECK(conf_int("maxClipboardBytes") == NOVA_MAX_CLIPBOARD_BYTES);
+    char haystack[128], pattern[64];
+    conf_cur = bounds_section;
+    conf_string("patternHaystack", haystack, sizeof(haystack));
+    conf_cur = bounds_section;
+    /* "pattern" alone: search past patternHaystack/patternOffset keys. */
+    {
+        const char *pat_at = strstr(bounds_section, "\"pattern\":");
+        if (!pat_at) { conf_fail("pattern"); return; }
+        conf_cur = pat_at;
+        conf_string("pattern", pattern, sizeof(pattern));
+    }
+    conf_cur = bounds_section;
+    long long offset = conf_int("patternOffset");
+    CHECK(nova_pattern_find((const unsigned char *)haystack, strlen(haystack),
+                            (const unsigned char *)pattern, strlen(pattern)) == offset);
+    CHECK(nova_scan_size_ok((size_t)NOVA_MAX_SCAN_BYTES, 0) == 1);
+    CHECK(nova_scan_size_ok((size_t)NOVA_MAX_SCAN_BYTES + 1, 0) == 0);
+
+    /* Media seams: validation real, channels not implemented. */
+    if (!conf_section("mediaSeams")) return;
+    const char *seams_section = conf_cur;
+    const char *audio_at = strstr(seams_section, "\"audioValid\"");
+    if (!audio_at) { conf_fail("audioValid"); return; }
+    const char *audio_obj = strchr(audio_at, '{');
+    conf_cur = audio_obj; int consent = conf_bool("consent");
+    conf_cur = audio_obj; conf_string("direction", str2, sizeof(str2));
+    int direction = strcmp(str2, "client_to_host") == 0 ? 1 : 0;
+    conf_cur = audio_obj; conf_string("codec", str, sizeof(str));
+    CHECK(strcmp(str, "opus") == 0);
+    conf_cur = audio_obj; long long rate = conf_int("sampleRateHz");
+    conf_cur = audio_obj; long long channels = conf_int("channels");
+    conf_cur = audio_obj; long long bitrate = conf_int("maxBitrateKbps");
+    CHECK(nova_validate_audio_request(consent, direction, (int)rate,
+                                      (int)channels, (int)bitrate) == 1);
+    conf_cur = seams_section;
+    int audio_no_consent = conf_bool("audioNoConsentValid");
+    CHECK(nova_validate_audio_request(0, direction, (int)rate,
+                                      (int)channels, (int)bitrate) == audio_no_consent);
+    const char *clip_at = strstr(seams_section, "\"clipboardValid\"");
+    if (!clip_at) { conf_fail("clipboardValid"); return; }
+    const char *clip_obj = strchr(clip_at, '{');
+    conf_cur = clip_obj; consent = conf_bool("consent");
+    conf_cur = clip_obj; conf_string("direction", str2, sizeof(str2));
+    direction = strcmp(str2, "bidirectional") == 0 ? 2
+                : strcmp(str2, "client_to_host") == 0 ? 1 : 0;
+    conf_cur = clip_obj; conf_string("format", str, sizeof(str));
+    CHECK(strcmp(str, "text/plain") == 0);
+    conf_cur = clip_obj; long long max_bytes = conf_int("maxBytes");
+    CHECK(nova_validate_clipboard_request(consent, direction, (int)max_bytes) == 1);
+    conf_cur = seams_section;
+    int clip_oversize = conf_bool("clipboardOversizeValid");
+    CHECK(nova_validate_clipboard_request(consent, direction,
+                                          NOVA_MAX_CLIPBOARD_BYTES + 1) == clip_oversize);
+    conf_cur = seams_section;
+    conf_string("audioReason", str, sizeof(str));
+    CHECK(strcmp(str, "audio_not_implemented") == 0);
+    conf_cur = seams_section;
+    conf_string("clipboardReason", str, sizeof(str));
+    CHECK(strcmp(str, "clipboard_not_implemented") == 0);
+    conf_cur = seams_section;
+    CHECK(conf_bool("hardwareEncode") == 0);
 }
 
 static int run_tests(void) {
@@ -60,7 +449,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.1") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.2") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */
@@ -134,6 +523,7 @@ static int run_tests(void) {
     CHECK(nova_scan_size_ok(NOVA_MAX_SCAN_BYTES + 1, 0) == 0);
     CHECK(nova_scan_size_ok(5, 4) == 0);
 
+    run_conformance();
     if (failures == 0) printf("C kernel tests: all passed\n");
     return failures ? 1 : 0;
 }
