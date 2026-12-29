@@ -1,0 +1,188 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  NOVA_ENGINE_VERSION, scaledGeometry, scaleBGRA, BitrateController,
+  lossFractionFromStats, FramePacer, LatestFrameSlot, reportMediaCapabilities,
+  isTurnCredentialUsable, validateSignalingMessage, createMediaEngine,
+  LockoutGuard, AuditHashChain, verifyAuditChain, validateTokenClaims,
+  sessionStillValid, generateOpaqueToken, hashOpaqueToken, verifyOpaqueToken,
+  normalizeIndicator, IocMatcher, HashSignatureScanner, BytePatternScanner,
+  scanWithScanners, createWatermark, verifyWatermark, createSecurityEngine,
+} from "../dist/index.js";
+
+test("version 0.3.0 media+security", () => assert.equal(NOVA_ENGINE_VERSION, "0.3.0"));
+
+test("media geometry: 4K->1080p, odd evened, no upscale, invalid zero", () => {
+  assert.deepEqual(scaledGeometry(3840, 2160, 1920), { width: 1920, height: 1080 });
+  assert.deepEqual(scaledGeometry(1365, 767, 1920), { width: 1364, height: 766 });
+  assert.deepEqual(scaledGeometry(800, 600, 1920), { width: 800, height: 600 });
+  assert.deepEqual(scaledGeometry(0, 600), { width: 0, height: 0 });
+  assert.deepEqual(scaledGeometry(NaN, 600), { width: 0, height: 0 });
+});
+
+test("media scaleBGRA box average, same-size passthrough, bad size throws", () => {
+  const src = new Uint8Array([0,10,20,255, 40,50,60,255, 80,90,100,255, 120,130,140,255]);
+  assert.deepEqual([...scaleBGRA(src, 2, 2, { width: 1, height: 1 })], [60, 70, 80, 255]);
+  assert.equal(scaleBGRA(src, 2, 2, { width: 2, height: 2 }), src);
+  assert.throws(() => scaleBGRA(src, 4, 4, { width: 2, height: 2 }));
+});
+
+test("media AIMD: heavy cut, cooldown, clean probe, bounds, material", () => {
+  const c = new BitrateController(2500, 300, 8000);
+  assert.equal(c.onLossFraction(0.20, 1000), 1750);
+  assert.equal(c.onLossFraction(0.20, 2000), 1750); // cooldown
+  assert.equal(c.onLossFraction(0, 11000), 1925);
+  assert.equal(c.materialChange(2500), true);
+  assert.equal(c.materialChange(2000), false);
+  const floor = new BitrateController(300, 300, 8000);
+  assert.equal(floor.onLossFraction(0.9, 1000), 300);
+  assert.equal(c.onLossFraction(NaN, 99999), 1925); // invalid ignored
+});
+
+test("media loss fraction from RTCStats deltas; reset/empty = null", () => {
+  assert.equal(lossFractionFromStats({ packetsReceived: 100, packetsLost: 0 }, { packetsReceived: 190, packetsLost: 10 }), 0.1);
+  assert.equal(lossFractionFromStats({ packetsReceived: 100, packetsLost: 5 }, { packetsReceived: 100, packetsLost: 5 }), null);
+  assert.equal(lossFractionFromStats({ packetsReceived: 100, packetsLost: 0 }, { packetsReceived: 50, packetsLost: 0 }), null);
+});
+
+test("media pacer drops too-fast frames; latest slot overwrites stale", () => {
+  const p = new FramePacer(10); // 100ms
+  assert.equal(p.shouldAccept(0), true);
+  assert.equal(p.shouldAccept(50), false);
+  assert.equal(p.shouldAccept(100), true);
+  assert.equal(p.dropped, 1);
+  const slot = new LatestFrameSlot();
+  slot.put("a"); slot.put("b");
+  assert.equal(slot.overwritten, 1);
+  assert.equal(slot.take(), "b");
+  assert.equal(slot.take(), null);
+});
+
+test("media capabilities honest: libx264 named, no hw/audio/clipboard claim", async () => {
+  const caps = reportMediaCapabilities();
+  assert.equal(caps.audio, false); assert.equal(caps.audioReason, "audio_not_implemented");
+  assert.equal(caps.clipboard, false); assert.equal(caps.hardwareEncode, false);
+  assert.match(caps.encoder, /libx264/);
+  const m = createMediaEngine();
+  assert.deepEqual(await m.audio.start(), { ok: false, reason: "audio_not_implemented" });
+  assert.deepEqual(await m.clipboard.sync(), { ok: false, reason: "clipboard_not_implemented" });
+});
+
+test("media transport seams: TURN expiry/shape, signaling validation", () => {
+  const cred = { username: "u", credential: "c", expiresAtMs: 2000, urls: ["turn:relay.example:3478"] };
+  assert.equal(isTurnCredentialUsable(cred, 1000), true);
+  assert.equal(isTurnCredentialUsable(cred, 2000), false);
+  assert.equal(isTurnCredentialUsable({ ...cred, urls: ["http://x"] }, 1000), false);
+  assert.ok(validateSignalingMessage({ type: "offer", sessionId: "s1", payload: "sdp" }));
+  assert.equal(validateSignalingMessage({ type: "bogus", sessionId: "s1", payload: "" }), null);
+  assert.equal(validateSignalingMessage({ type: "ice", sessionId: "s1", payload: "x".repeat(70000) }), null);
+});
+
+test("lockout: locks at threshold, exponential, success clears, window resets", () => {
+  const g = new LockoutGuard({ maxFailures: 3, baseLockMs: 1000, maxLockMs: 10000, failureWindowMs: 5000 });
+  assert.equal(g.recordFailure("a", 0).locked, false);
+  assert.equal(g.recordFailure("a", 100).locked, false);
+  const third = g.recordFailure("a", 200);
+  assert.equal(third.locked, true); assert.equal(third.retryAfterMs, 1000);
+  assert.equal(g.check("a", 500).locked, true);
+  assert.equal(g.check("a", 1201).locked, false);
+  // after lock expiry the count is still at threshold (probation): one more
+  // failure relocks immediately, second episode doubles the duration
+  assert.equal(g.recordFailure("a", 1300).retryAfterMs, 2000);
+  g.recordSuccess("a");
+  assert.equal(g.check("a", 1600).failures, 0);
+  // aged-out failures reset
+  g.recordFailure("b", 0);
+  assert.equal(g.check("b", 6000).failures, 0);
+});
+
+test("lockout bounded fail-closed: full table never evicts live failures", () => {
+  const g = new LockoutGuard({ maxFailures: 5, maxKeys: 2, failureWindowMs: 60000 });
+  g.recordFailure("victim", 0); g.recordFailure("other", 0);
+  const denied = g.recordFailure("newkey", 100);
+  assert.equal(denied.locked, true); // fail-closed, victim count intact
+  assert.equal(g.check("victim", 100).failures, 1);
+  assert.equal(g.size, 2);
+  // after window, aged-out entry may be evicted
+  assert.equal(g.recordFailure("newkey", 70000).locked, false);
+});
+
+test("audit hash chain: verifies, tamper/reorder fails, trim keeps anchor, redacts", () => {
+  const chain = new AuditHashChain({ maxEntries: 3 });
+  chain.append("op", "login", "password=hunter2 ok", 1000);
+  chain.append("op", "enroll", "device 1", 2000);
+  chain.append("op", "remote.start", "session s1", 3000);
+  chain.append("op", "remote.end", "session s1", 4000); // trims first
+  assert.equal(chain.entries().length, 3);
+  assert.equal(chain.verify(), true);
+  assert.ok(!JSON.stringify(chain.entries()).includes("hunter2"));
+  const tampered = chain.entries().map(e => ({ ...e }));
+  tampered[1].details = "forged";
+  assert.equal(verifyAuditChain(tampered, chain.anchor), false);
+  const reordered = [chain.entries()[1], chain.entries()[0], chain.entries()[2]];
+  assert.equal(verifyAuditChain(reordered, chain.anchor), false);
+});
+
+test("auth/session token separation + session idle/absolute expiry", () => {
+  const auth = { kind: "auth", purpose: "login", issuedAtMs: 0, expiresAtMs: 60000 };
+  assert.equal(validateTokenClaims(auth, "auth", "login", 1000).ok, true);
+  assert.equal(validateTokenClaims(auth, "session", "login", 1000).ok, false);
+  assert.equal(validateTokenClaims(auth, "auth", "enroll", 1000).ok, false);
+  assert.equal(validateTokenClaims(auth, "auth", "login", 60000).ok, false);
+  const s = { createdAtMs: 0, lastSeenAtMs: 100000 };
+  assert.equal(sessionStillValid(s, 100000 + 29 * 60000), true);
+  assert.equal(sessionStillValid(s, 100000 + 31 * 60000), false);
+  assert.equal(sessionStillValid({ createdAtMs: 0, lastSeenAtMs: 13 * 3600000 }, 13 * 3600000), false);
+});
+
+test("opaque tokens: hash-only storage, timing-safe verify, rejects junk", () => {
+  const tok = generateOpaqueToken();
+  assert.ok(tok.length >= 40);
+  const stored = hashOpaqueToken(tok);
+  assert.equal(verifyOpaqueToken(tok, stored), true);
+  assert.equal(verifyOpaqueToken(tok + "x", stored), false);
+  assert.equal(verifyOpaqueToken(tok, "not-a-hash"), false);
+});
+
+test("IOC normalize + match: defang, subdomain parent, invalid refused", () => {
+  assert.equal(normalizeIndicator("domain", "Evil[.]Example.COM."), "evil.example.com");
+  assert.equal(normalizeIndicator("sha256", "XYZ"), null);
+  assert.equal(normalizeIndicator("ip", "999.1.1.1"), null);
+  assert.equal(normalizeIndicator("ip", "010.0.0.1"), null);
+  const ioc = new IocMatcher();
+  assert.equal(ioc.add("domain", "evil.example", "feed-a"), true);
+  assert.equal(ioc.add("sha256", "notahash"), false);
+  assert.equal(ioc.match("domain", "cdn.evil.example")?.value, "evil.example");
+  assert.equal(ioc.match("domain", "notevil.example"), null);
+  assert.equal(ioc.match("domain", "example"), null); // parent of listed != match
+  assert.equal(ioc.match("url", "https://cdn.evil.example/payload")?.value, "evil.example");
+  const digest = createHash("sha256").update("bad").digest("hex");
+  ioc.add("sha256", digest.toUpperCase());
+  assert.ok(ioc.match("sha256", digest));
+});
+
+test("scanners real: hash + pattern hits; errored scanner never clean", async () => {
+  const data = Buffer.from("hello EVIL-PATTERN world");
+  const hs = new HashSignatureScanner([{ sha256: createHash("sha256").update(data).digest("hex"), id: "sig-1" }]);
+  const ps = new BytePatternScanner([{ id: "pat-1", pattern: "EVIL-PATTERN" }]);
+  const r = await scanWithScanners([hs, ps], data);
+  assert.equal(r.hits.length, 2); assert.equal(r.clean, false);
+  const clean = await scanWithScanners([hs, ps], Buffer.from("fine"));
+  assert.equal(clean.clean, true);
+  const boom = { name: "boom", scan() { throw new Error("down"); } };
+  const err = await scanWithScanners([boom], Buffer.from("fine"));
+  assert.deepEqual(err.errored, ["boom"]); assert.equal(err.clean, false);
+});
+
+test("watermark HMAC verify; security facade capabilities honest seams", () => {
+  const wm = createWatermark("host-secret", "licensee-1|build-9");
+  assert.equal(verifyWatermark("host-secret", "licensee-1|build-9", wm), true);
+  assert.equal(verifyWatermark("host-secret", "licensee-2|build-9", wm), false);
+  const sec = createSecurityEngine();
+  const caps = sec.capabilities();
+  assert.ok(caps.real.some(x => x.includes("lockout")));
+  assert.ok(caps.seams.some(x => x.includes("YARA")));
+  assert.equal(sec.severity.route(7, 1).route, "human");
+  assert.equal(sec.severity.route(3, 1).route, "ai");
+});

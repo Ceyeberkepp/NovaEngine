@@ -1,10 +1,12 @@
 # Nova Engine
 
-Shared core engine for Cyverax Nova apps — faster, smoother, better, secure.
+Unified engine for Cyverax Nova apps — core + media + security, faster,
+smoother, better, secure (Gustavo 2026-12-29: Nova Engine does all).
 One versioned package (`@cyverax/nova-engine`) providing the pipeline, cache,
-scheduler, resilience, observability, security, public-network, signed-update,
-licensing-hook, and smart primitives every app needs, so each app stops
-re-inventing them differently.
+scheduler, resilience, observability, media engine, security engine,
+public-network, signed-update, licensing-hook, and smart primitives every
+app needs, so each app stops re-inventing them differently.
+See `docs/UNIFIED-ENGINE.md`.
 
 **First integrators:** Eyeofhorus, NexusRMM. **Then:** LightNas, ReForge,
 NovaCloud, CRM, MDM, HorusSupport, and others as applicable
@@ -26,17 +28,20 @@ import { BoundedPipeline, NovaCache, NovaScheduler, SeverityRouter } from "@cyve
 Host apps pin an exact version and wire everything through one adapter module
 (`docs/INTEGRATION.md`). Zero runtime dependencies, Node ≥ 18, TypeScript.
 
-## Native components (v0.2.2)
+## Native components (v0.3.0)
 
 CPU-bound hot paths also ship natively, where C/Rust/Go make a measured
 difference (`docs/NATIVE.md` for numbers and honest limits):
 
 - `native/rust/` — Rust crate (zero dependencies): keyed anomaly, rate
   limiter, TTL/LRU cache, secret redaction, severity routing, disposition
-  learning, constant-time compare + C ABI (`nova_engine_ffi.h`).
+  learning, constant-time compare, media pipeline/AIMD, lockout/audit
+  chain/IOC/scanners + C ABI (`nova_engine_ffi.h`).
 - `native/c/` — C kernel: EWMA step, token bucket, timing-safe compare,
-  severity routing, redaction for pre-resolved series/buckets.
-- `native/go/` — Go module mirroring the same interfaces (stdlib only).
+  severity routing, redaction, media geometry/BGRA scale/AIMD step,
+  lockout step, pattern search for pre-resolved series/buckets/state.
+- `native/go/` — Go module mirroring the same interfaces (stdlib only),
+  including the media engine NexusRMM remote consumes first.
 
 I/O and policy primitives stay in TypeScript. Same exclusion: no Nexus
 Workspace / NovaNexus.
@@ -51,6 +56,9 @@ npm run bench # same-host throughput/latency/memory numbers
 
 ## Docs
 
+- `docs/UNIFIED-ENGINE.md` — core+media+security module map, consumption/pinning
+- `docs/MEDIA-ENGINE.md` — media module, codec boundary, honest limits
+- `docs/SECURITY-ENGINE.md` — security module, real vs seam
 - `docs/ARCHITECTURE.md` — primitives, public-network core, versioning, licensing
 - `docs/INTEGRATION.md` — adapter pattern + per-app integration + verification bar
 - `docs/ROLLOUT.md` — rollout order, applicability, public-network checklist

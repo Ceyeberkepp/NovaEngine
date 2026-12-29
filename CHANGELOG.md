@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.0 — 2026-12-29
+Nova Engine does all (Gustavo 2026-12-29): media engine + security engine
+modules join the unified core. Additive — no v0.2.2 interface changed;
+pinning apps upgrade without adapter rewrites. Nexus Workspace/NovaNexus
+remains excluded (own engine; its media blocks are the patterns reused).
+
+- Media engine (`src/media.ts`, Go `native/go/media.go`, Rust
+  `native/rust/src/media.rs`, C kernel steps): extracted/ported from the
+  in-tree NexusRMM phase-58 module. BGRA frame pipeline scaling (even
+  dimensions, never upscale), AIMD adaptive bitrate (300-8000 kbps,
+  cooldown-damped, material-change signal), frame pacing + latest-frame
+  slot (stale frames dropped/counted, never queued), RTCStats loss math,
+  encoder-backend seam, honest capabilities (libx264 via bundled ffmpeg
+  named as third-party codec, `hardwareEncode: false`,
+  `audio_not_implemented`, `clipboard_not_implemented`), ephemeral TURN
+  credential + signaling-message validation, audio/clipboard seams.
+  NexusRMM remote consumes first, swapping its in-tree copy for the
+  pinned Go module.
+- Security engine (`src/security-engine.ts`, Go
+  `native/go/security_engine.go`, Rust `native/rust/src/security_engine.rs`,
+  C lockout/pattern steps): bounded fail-closed `LockoutGuard`
+  (exponential backoff; eviction never resets failures), `AuditHashChain`
+  (SHA-256 chain, redacted details, bounded retention with anchor),
+  auth/session token separation + session idle/absolute expiry + opaque
+  token hash/verify, `IocMatcher` (hash/domain/ip/url/email, normalized,
+  subdomain-aware, bounded), `HashSignatureScanner` +
+  `BytePatternScanner` (real; byte patterns are not YARA) with honest
+  error aggregation, watermark HMAC, `createSecurityEngine` facade +
+  real-vs-seam capability report. Threat-intel feeds, YARA engine, and
+  signature databases are host-loaded seams; no invented indicators or
+  signatures ship in the engine.
+- Rust SHA-256 implemented in-crate (zero dependencies preserved,
+  FIPS 180-4 test vectors); audit-chain canonical string identical
+  across TS/Go/Rust.
+- Docs: `docs/UNIFIED-ENGINE.md` (module map, consumption/pinning plan),
+  `docs/MEDIA-ENGINE.md`, `docs/SECURITY-ENGINE.md`.
+- Tests: TS 48, Go (vet+test), Rust 26, C kernel — all passing.
+  Honest limits: capture UNVERIFIED until real-machine proof in the
+  consuming app; audio/clipboard/hardware-encode not implemented/claimed;
+  not full production.
+
 ## 0.2.2 — 2026-12-22
 - Fix: BoundedPipeline `wait` backpressure parked an unbounded number of
   waiting submits (queue was bounded, waiters were not — memory exhaustion

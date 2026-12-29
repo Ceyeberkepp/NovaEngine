@@ -1,0 +1,74 @@
+# Nova Engine — unified engine (v0.3.0)
+
+Direction (Gustavo, 2026-12-29): *"nova engine should do all i told also
+should be a media engine a security engine does all"* — plus earlier the
+same day: the media engine is built from scratch reusing Nexus Workspace
+media building blocks, must be part of Nova Engine, and NexusRMM remote
+uses it first. Standing direction since 2026-12-21: one unified engine
+for all his apps — faster, smoother, better, secure; every app works
+outside his network; Rust/C/Go where they measurably make a difference.
+
+**Explicitly excluded: Nexus Workspace / NovaNexus.** It has its own
+engine. Its media blocks (Pion peer shape, own TURN + ephemeral creds,
+signaling relay, data-channel control, RTCStats) are the proven patterns
+the media module is built on — Workspace itself is not integrated,
+reworked, or broken by this.
+
+## The engine does all — module map
+
+| Layer | Module(s) | Real today |
+|---|---|---|
+| Core | `pipeline`, `cache`, `scheduler`, `resilience` | Bounded pipeline/backpressure (bounded waiters), TTL+LRU cache/single-flight, interval+cron scheduler, retry/circuit-breaker/fallback |
+| Observability | `metrics`, `health` | Metrics registry, health registry, redacting JSON logger, tracer hook |
+| Smart | `smart` | EWMA anomaly, disposition learning, SeverityRouter (AI 1–6, Gustavo 7+) |
+| Public network | `network` | Trust-proxy-safe public origin, client IP, secure cookies, safe redirects, ws/wss URLs |
+| **Media** | `media` (new v0.3.0) | BGRA frame pipeline scaling, AIMD adaptive bitrate, frame pacing/latest-frame slot, RTCStats loss math, encoder seam, honest capabilities, TURN/signaling validation, audio/clipboard seams — `docs/MEDIA-ENGINE.md` |
+| **Security** | `security`, `security-engine` (new v0.3.0), `updates`, `licensing` | Rate limiting + lockout (bounded, fail-closed), secret redaction, audit hash chain, auth/session token separation, IOC matching, hash/byte-pattern scanning, Ed25519 signed updates, licensing/integrity/watermark hooks — `docs/SECURITY-ENGINE.md` |
+
+Native parity (same semantics, measured hot paths): TypeScript core +
+Go module (`native/go`) + Rust crate (`native/rust`, zero deps) + C
+kernel (`native/c`, stateless steps, caller-owned tables). Media and
+security primitives landed in all four in v0.3.0.
+
+## Consumption model
+
+- Every Nova app **except Nexus Workspace** pins an exact Nova Engine
+  version and wires it through one thin `nova-adapter` module
+  (`docs/INTEGRATION.md`). Host design, data model, and enforcement
+  rules stay the host's; the engine never changes them.
+- Apps currently pinning v0.2.2 (Horus, NexusRMM, NovaCloud, CRM,
+  HorusSupport, LightNas/ReForge Go, others per `docs/ROLLOUT.md`) move
+  to v0.3.0 deliberately, one app at a time, adapter-only diffs.
+  NovaMDM was declared not bound — it adopts when its owner directs,
+  same adapter pattern; nothing here forces it.
+- NexusRMM remote is the first media consumer: its in-tree
+  `agent/internal/mediaengine` (phase 58) is the source this module was
+  extracted from, so RMM swaps the in-tree copy for the pinned Go module
+  (`native/go` media) with identical semantics/capability reporting.
+- Distribution unchanged: engine ships **inside** each host's build
+  (vendored tarball / git dependency); installers stay one-click and
+  never fetch the engine at install time.
+
+## Versioning
+
+Semver, `0.x`: minor = new primitives, patch = fixes; breaking changes
+bump minor and are called out in `CHANGELOG.md` with the adapter
+migration. v0.3.0 is additive (new `media` + `security-engine` modules,
+new native files) — no v0.2.2 interface changed, so pinning apps can
+upgrade without adapter rewrites. Each release: tag `vX.Y.Z`, changelog
+entry, tests in all four languages green.
+
+## Honest limits (not full production)
+
+- Media: libx264 via bundled ffmpeg is a **third-party codec**, named in
+  capability reporting; `hardwareEncode: false`; audio/clipboard **not
+  implemented** (seams report reasons); capture/transport/input are
+  host-platform code, proven only on real machines (RMM capture still
+  UNVERIFIED until a real Windows session shows the screen).
+- Security: threat-intel feeds, a YARA rule engine, and signature
+  databases are host-loaded **seams** — the engine ships no invented
+  indicators/signatures; byte-pattern scanning is not YARA. Hosts own
+  auth/RBAC/session storage.
+- Licensing/integrity/watermark hooks detect tampering; nothing shipped
+  is fully copy-proof. Proprietary, not open source; repo public by
+  Gustavo's choice, license text only (`LICENSE`).

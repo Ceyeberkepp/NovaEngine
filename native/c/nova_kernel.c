@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.2.2"; }
+const char *nova_kernel_version(void) { return "0.3.0"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -255,4 +255,120 @@ long nova_redact_secrets(const char *in, char *out, size_t out_cap) {
     if (a != stack_a) free(a);
     if (b != stack_b) free(b);
     return result;
+}
+
+/* ---- Nova Media Engine kernel steps (v0.3.0) ---- */
+
+int nova_scaled_geometry(int w, int h, int max_width, int *out_w, int *out_h) {
+    if (w <= 0 || h <= 0 || !out_w || !out_h) return -1;
+    if (max_width <= 0) max_width = 1920;
+    int ow = w, oh = h;
+    if (w > max_width) {
+        ow = max_width;
+        oh = (int)((int64_t)h * max_width / w);
+    }
+    ow &= ~1;
+    oh &= ~1;
+    if (ow < 2) ow = 2;
+    if (oh < 2) oh = 2;
+    *out_w = ow;
+    *out_h = oh;
+    return 0;
+}
+
+int nova_scale_bgra(const unsigned char *src, int src_w, int src_h,
+                    unsigned char *dst, int dst_w, int dst_h) {
+    if (!src || !dst || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) return -1;
+    if (dst_w == src_w && dst_h == src_h) {
+        memcpy(dst, src, (size_t)src_w * (size_t)src_h * 4);
+        return 0;
+    }
+    for (int y = 0; y < dst_h; y++) {
+        int y0 = y * src_h / dst_h;
+        int y1 = (y + 1) * src_h / dst_h;
+        if (y1 <= y0) y1 = y0 + 1;
+        for (int x = 0; x < dst_w; x++) {
+            int x0 = x * src_w / dst_w;
+            int x1 = (x + 1) * src_w / dst_w;
+            if (x1 <= x0) x1 = x0 + 1;
+            uint64_t b = 0, g = 0, r = 0, a = 0, n = 0;
+            for (int sy = y0; sy < y1; sy++) {
+                size_t row = (size_t)sy * (size_t)src_w * 4;
+                for (int sx = x0; sx < x1; sx++) {
+                    size_t i = row + (size_t)sx * 4;
+                    b += src[i]; g += src[i + 1]; r += src[i + 2]; a += src[i + 3]; n++;
+                }
+            }
+            size_t o = ((size_t)y * (size_t)dst_w + (size_t)x) * 4;
+            dst[o] = (unsigned char)(b / n);
+            dst[o + 1] = (unsigned char)(g / n);
+            dst[o + 2] = (unsigned char)(r / n);
+            dst[o + 3] = (unsigned char)(a / n);
+        }
+    }
+    return 0;
+}
+
+int nova_aimd_next_kbps(int target_kbps, double loss, int min_kbps, int max_kbps) {
+    if (min_kbps <= 0) min_kbps = 300;
+    if (max_kbps < min_kbps) max_kbps = 8000;
+    if (target_kbps < min_kbps) target_kbps = min_kbps;
+    if (target_kbps > max_kbps) target_kbps = max_kbps;
+    if (!(loss >= 0.0)) return target_kbps; /* NaN/negative: hold */
+    int next = target_kbps;
+    if (loss > 0.10) next = target_kbps * 70 / 100;
+    else if (loss > 0.02) next = target_kbps * 85 / 100;
+    else if (loss <= 0.001) next = target_kbps * 110 / 100;
+    if (next < min_kbps) next = min_kbps;
+    if (next > max_kbps) next = max_kbps;
+    return next;
+}
+
+/* ---- Nova Security Engine kernel steps (v0.3.0) ---- */
+
+int64_t nova_lockout_record_failure(nova_lockout *state, int64_t max_failures,
+                                    int64_t base_lock_ms, int64_t max_lock_ms,
+                                    int64_t failure_window_ms, int64_t now_ms) {
+    if (!state || max_failures <= 0 || base_lock_ms <= 0 || failure_window_ms <= 0) return -1;
+    if (max_lock_ms < base_lock_ms) max_lock_ms = base_lock_ms;
+    if (state->locked_until_ms > now_ms) return state->locked_until_ms - now_ms;
+    if (now_ms - state->last_failure_ms > failure_window_ms && state->failures > 0) {
+        /* Aged out: prior failures older than the window reset (fresh
+         * state has failures==0 and is unaffected). */
+        state->failures = 0;
+    }
+    state->failures += 1;
+    state->last_failure_ms = now_ms;
+    if (state->failures >= max_failures) {
+        int64_t lock_ms = base_lock_ms;
+        for (int64_t i = 0; i < state->lock_episodes && lock_ms < max_lock_ms; i++) {
+            lock_ms *= 2;
+            if (lock_ms > max_lock_ms) lock_ms = max_lock_ms;
+        }
+        state->locked_until_ms = now_ms + lock_ms;
+        state->lock_episodes += 1;
+        return lock_ms;
+    }
+    return 0;
+}
+
+int nova_lockout_is_locked(const nova_lockout *state, int64_t now_ms,
+                           int64_t *retry_after_ms_out) {
+    if (!state) return 0;
+    if (state->locked_until_ms > now_ms) {
+        if (retry_after_ms_out) *retry_after_ms_out = state->locked_until_ms - now_ms;
+        return 1;
+    }
+    if (retry_after_ms_out) *retry_after_ms_out = 0;
+    return 0;
+}
+
+long nova_pattern_find(const unsigned char *data, size_t data_len,
+                       const unsigned char *pattern, size_t pattern_len) {
+    if (!data || !pattern || pattern_len == 0 || pattern_len > data_len) return -1;
+    for (size_t i = 0; i + pattern_len <= data_len; i++) {
+        if (data[i] == pattern[0] && memcmp(data + i, pattern, pattern_len) == 0)
+            return (long)i;
+    }
+    return -1;
 }
