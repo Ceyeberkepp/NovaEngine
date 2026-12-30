@@ -1,0 +1,268 @@
+package nova
+
+// Nova Engine machine-readable app re-pin manifest validator (v0.3.4) —
+// Go mirror of src/pin-manifest.ts. NexusRMM media swap is the first
+// re-pin and it is Go, so the first consumer can validate
+// pin-manifest.json natively. Semantics identical to the TS validator;
+// conformance/vectors.json pinManifest cases are asserted by both
+// suites. Rust/C do not parse the manifest (host tooling, no JSON
+// parser in either). Proprietary; see ../../LICENSE. Not for Nexus
+// Workspace/NovaNexus.
+
+import "strings"
+
+// PinManifestSchemaVersion is the only manifest schema this engine reads.
+const PinManifestSchemaVersion = 1
+
+// MaxPinManifestApps / MaxPinManifestCapabilities bound a manifest
+// fail-closed, same bounds as the TS validator.
+const MaxPinManifestApps = 32
+const MaxPinManifestCapabilities = 64
+
+// PinManifestExcluded must never appear as consumers: own engine.
+var PinManifestExcluded = []string{"Nexus Workspace", "NovaNexus"}
+
+// PinManifestChecksumPaths are the source files whose SHA-256 the
+// manifest must carry. pin-manifest.json and docs/PIN-MANIFEST.md are
+// excluded (a file cannot checksum itself); test files are excluded.
+var PinManifestChecksumPaths = []string{
+	"LICENSE",
+	"conformance/vectors.json",
+	"native/c/nova_kernel.c",
+	"native/c/nova_kernel.h",
+	"native/go/handshake.go",
+	"native/go/media.go",
+	"native/go/nova.go",
+	"native/go/pin_manifest.go",
+	"native/go/redact.go",
+	"native/go/security_engine.go",
+	"native/rust/Cargo.toml",
+	"native/rust/nova_engine_ffi.h",
+	"native/rust/src/bin/nova-bench.rs",
+	"native/rust/src/cache.rs",
+	"native/rust/src/ffi.rs",
+	"native/rust/src/handshake.rs",
+	"native/rust/src/lib.rs",
+	"native/rust/src/media.rs",
+	"native/rust/src/security.rs",
+	"native/rust/src/security_engine.rs",
+	"native/rust/src/smart.rs",
+	"package.json",
+	"src/cache.ts",
+	"src/handshake.ts",
+	"src/health.ts",
+	"src/index.ts",
+	"src/licensing.ts",
+	"src/media.ts",
+	"src/metrics.ts",
+	"src/network.ts",
+	"src/pin-manifest.ts",
+	"src/pipeline.ts",
+	"src/resilience.ts",
+	"src/scheduler.ts",
+	"src/security-engine.ts",
+	"src/security.ts",
+	"src/smart.ts",
+	"src/updates.ts",
+}
+
+// PinManifestApp is one consumer's re-pin contract. OptionalCapabilities
+// may name not-implemented capabilities (media.audio/clipboard): asked
+// optionally they are reported unavailable, never granted. PinCommit is
+// required iff Status is "re-pinned" — no commit, no claim.
+type PinManifestApp struct {
+	Consumer             string   `json:"consumer"`
+	App                  string   `json:"app"`
+	Language             string   `json:"language"`
+	Order                int      `json:"order"`
+	Pin                  string   `json:"pin"`
+	HandshakeMinVersion  string   `json:"handshakeMinVersion"`
+	RequiredCapabilities []string `json:"requiredCapabilities"`
+	OptionalCapabilities []string `json:"optionalCapabilities"`
+	Status               string   `json:"status"`
+	PinCommit            string   `json:"pinCommit,omitempty"`
+}
+
+// PinManifest is pin-manifest.json at the repo root, as data.
+type PinManifest struct {
+	SchemaVersion              int               `json:"schemaVersion"`
+	EngineVersion              string            `json:"engineVersion"`
+	Excluded                   []string          `json:"excluded"`
+	NotImplementedCapabilities []string          `json:"notImplementedCapabilities"`
+	Apps                       []PinManifestApp  `json:"apps"`
+	SourceChecksums            map[string]string `json:"sourceChecksums"`
+}
+
+// PinManifestResult reports the outcome; Offending names the consumer,
+// capability, or path when one can be named.
+type PinManifestResult struct {
+	OK        bool   `json:"ok"`
+	Reason    string `json:"reason"`
+	Offending string `json:"offending,omitempty"`
+}
+
+func pinManifestNormalize(v string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(v) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func pinManifestContains(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
+
+func pinManifestIsHex(v string, n int) bool {
+	if len(v) != n {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func pinManifestBounded(v string) bool { return len(v) > 0 && len(v) <= 128 }
+
+// ValidatePinManifest validates a parsed pin-manifest.json against this
+// engine build. Pure and fail-closed, identical reasons to the TS
+// validator. It verifies shape and honesty; verifying checksum VALUES
+// against a vendored tree is the host's step (hash the files, compare).
+func ValidatePinManifest(m PinManifest) PinManifestResult {
+	fail := func(reason, offending string) PinManifestResult {
+		return PinManifestResult{OK: false, Reason: reason, Offending: offending}
+	}
+	if m.SchemaVersion != PinManifestSchemaVersion {
+		return fail("unsupported_schema_version", "")
+	}
+	if m.EngineVersion != Version {
+		return fail("engine_version_mismatch", m.EngineVersion)
+	}
+	if len(m.Excluded) != len(PinManifestExcluded) {
+		return fail("excluded_list_mismatch", "")
+	}
+	for _, name := range PinManifestExcluded {
+		if !pinManifestContains(m.Excluded, name) {
+			return fail("excluded_list_mismatch", "")
+		}
+	}
+	if len(m.NotImplementedCapabilities) != len(EngineNotImplementedCapabilities) {
+		return fail("not_implemented_mismatch", "")
+	}
+	for _, c := range EngineNotImplementedCapabilities {
+		if !pinManifestContains(m.NotImplementedCapabilities, c) {
+			return fail("not_implemented_mismatch", "")
+		}
+	}
+	if len(m.Apps) == 0 {
+		return fail("invalid_manifest", "")
+	}
+	if len(m.Apps) > MaxPinManifestApps {
+		return fail("too_many_apps", "")
+	}
+	excludedNorm := map[string]bool{}
+	for _, name := range PinManifestExcluded {
+		excludedNorm[pinManifestNormalize(name)] = true
+	}
+	seenConsumers := map[string]bool{}
+	seenAppLanguage := map[string]bool{}
+	expectedOrder := 1
+	for _, entry := range m.Apps {
+		if !pinManifestBounded(entry.Consumer) || !pinManifestBounded(entry.App) ||
+			!pinManifestContains([]string{"typescript", "go", "rust", "c"}, entry.Language) {
+			return fail("invalid_app_entry", entry.Consumer)
+		}
+		if excludedNorm[pinManifestNormalize(entry.App)] ||
+			excludedNorm[pinManifestNormalize(entry.Consumer)] {
+			return fail("excluded_app_present", entry.Consumer)
+		}
+		appLang := entry.App + "\x00" + entry.Language
+		if seenConsumers[entry.Consumer] || seenAppLanguage[appLang] {
+			return fail("duplicate_app", entry.Consumer)
+		}
+		seenConsumers[entry.Consumer] = true
+		seenAppLanguage[appLang] = true
+		if entry.Order != expectedOrder {
+			return fail("invalid_repin_order", entry.Consumer)
+		}
+		expectedOrder++
+		if _, _, _, ok := parseEngineVersion(entry.Pin); !ok || entry.Pin != Version {
+			return fail("non_exact_pin", entry.Consumer)
+		}
+		if entry.HandshakeMinVersion != Version {
+			return fail("handshake_version_mismatch", entry.Consumer)
+		}
+		if len(entry.RequiredCapabilities)+len(entry.OptionalCapabilities) >
+			MaxPinManifestCapabilities {
+			return fail("too_many_capabilities", entry.Consumer)
+		}
+		required := map[string]bool{}
+		for _, cap := range entry.RequiredCapabilities {
+			if !pinManifestBounded(cap) {
+				return fail("unknown_required_capability", entry.Consumer)
+			}
+			if required[cap] {
+				return fail("duplicate_capability", cap)
+			}
+			required[cap] = true
+			if pinManifestContains(EngineNotImplementedCapabilities, cap) {
+				return fail("required_capability_not_implemented", cap)
+			}
+			if !pinManifestContains(EngineCapabilities, cap) {
+				return fail("unknown_required_capability", cap)
+			}
+		}
+		optional := map[string]bool{}
+		for _, cap := range entry.OptionalCapabilities {
+			if !pinManifestBounded(cap) {
+				return fail("unknown_optional_capability", entry.Consumer)
+			}
+			if optional[cap] {
+				return fail("duplicate_capability", cap)
+			}
+			optional[cap] = true
+			if required[cap] {
+				return fail("optional_overlaps_required", cap)
+			}
+			if !pinManifestContains(EngineCapabilities, cap) &&
+				!pinManifestContains(EngineNotImplementedCapabilities, cap) {
+				return fail("unknown_optional_capability", cap)
+			}
+		}
+		if !pinManifestContains([]string{"not-repinned", "not-bound", "re-pinned"}, entry.Status) {
+			return fail("invalid_status", entry.Consumer)
+		}
+		if entry.Status == "re-pinned" && !pinManifestIsHex(entry.PinCommit, 40) {
+			return fail("invalid_status", entry.Consumer)
+		}
+		if entry.Status != "re-pinned" && entry.PinCommit != "" {
+			return fail("invalid_status", entry.Consumer)
+		}
+	}
+	for path := range m.SourceChecksums {
+		if !pinManifestContains(PinManifestChecksumPaths, path) {
+			return fail("unknown_checksum_path", path)
+		}
+	}
+	for _, path := range PinManifestChecksumPaths {
+		value, ok := m.SourceChecksums[path]
+		if !ok {
+			return fail("missing_checksum", path)
+		}
+		if !pinManifestIsHex(value, 64) {
+			return fail("invalid_checksum", path)
+		}
+	}
+	return PinManifestResult{OK: true, Reason: "ok"}
+}

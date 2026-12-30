@@ -1,4 +1,4 @@
-# Nova Media Engine (Nova Engine module, v0.3.3)
+# Nova Media Engine (Nova Engine module, v0.3.4)
 
 Gustavo's direction (2026-12-29): build the media engine from scratch,
 all of it; reuse the building blocks from Nexus Workspace/NovaNexus media
