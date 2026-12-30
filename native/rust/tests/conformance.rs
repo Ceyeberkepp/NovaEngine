@@ -218,6 +218,7 @@ fn conformance_handshake() {
         let r = negotiate_handshake(&HandshakeRequest {
             min_version: min,
             required_capabilities: c.get("required").str_list(),
+            optional_capabilities: c.get("optional").str_list(),
         });
         assert_eq!(r.ok, c.get("ok").as_bool(), "{c:?}");
         assert_eq!(r.reason, c.get("reason").as_str(), "{c:?}");
@@ -227,6 +228,12 @@ fn conformance_handshake() {
             c.get("negotiated").str_list(),
             "{c:?}"
         );
+        let flat: Vec<String> = r
+            .unavailable_optional_capabilities
+            .iter()
+            .flat_map(|u| [u.capability.clone(), u.reason.to_string()])
+            .collect();
+        assert_eq!(flat, c.get("unavailableOptional").str_list(), "{c:?}");
         if let Json::Str(off) = c.get("offending") {
             assert_eq!(r.offending_capability.as_deref(), Some(off.as_str()));
         }
@@ -234,6 +241,7 @@ fn conformance_handshake() {
     let too_many = negotiate_handshake(&HandshakeRequest {
         min_version: None,
         required_capabilities: vec!["core.pipeline".to_string(); MAX_REQUIRED_CAPABILITIES + 1],
+        optional_capabilities: Vec::new(),
     });
     assert!(!too_many.ok);
     assert_eq!(too_many.reason, "too_many_required_capabilities");

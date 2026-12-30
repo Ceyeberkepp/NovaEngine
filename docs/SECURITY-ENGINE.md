@@ -1,4 +1,4 @@
-# Nova Security Engine (Nova Engine module, v0.3.2)
+# Nova Security Engine (Nova Engine module, v0.3.3)
 
 Gustavo's direction (2026-12-29): Nova Engine "should be a media engine
 a security engine does all". This module consolidates the directed

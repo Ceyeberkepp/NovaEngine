@@ -1,4 +1,5 @@
-// Nova Engine handshake / capability negotiation (v0.3.2).
+// Nova Engine handshake / capability negotiation (v0.3.3; handshake
+// introduced v0.3.2, optional capabilities v0.3.3).
 //
 // Why: apps re-pin the engine deliberately, one at a time. Before a host
 // adapter trusts a pinned copy it must prove the copy is the version and
@@ -15,7 +16,7 @@
 /** Engine version this build reports. Kept in lockstep with
  *  NOVA_ENGINE_VERSION (src/index.ts) and the Go/Rust/C constants;
  *  the conformance fixture asserts all four agree. */
-export const ENGINE_VERSION = "0.3.2";
+export const ENGINE_VERSION = "0.3.3";
 
 /** Capabilities this engine actually implements. A host may require any
  *  of these; negotiation succeeds only if every required capability is
@@ -67,8 +68,10 @@ export const ENGINE_NOT_IMPLEMENTED_CAPABILITIES = [
 ] as const;
 
 /** Bound on a handshake request: more required capabilities than this is
- *  refused fail-closed (the real set above is far smaller). */
+ *  refused fail-closed (the real set above is far smaller). Required +
+ *  optional combined are bound by the same limit. */
 export const MAX_REQUIRED_CAPABILITIES = 64;
+export const MAX_OPTIONAL_CAPABILITIES = 64;
 
 export interface HandshakeRequest {
   /** Minimum engine version the host was built against, "MAJOR.MINOR.PATCH".
@@ -77,6 +80,20 @@ export interface HandshakeRequest {
   minVersion?: string;
   /** Capabilities the host requires. Every one must be implemented. */
   requiredCapabilities?: readonly string[];
+  /** Capabilities the host would use if present (v0.3.3). Implemented
+   *  ones are granted; known-but-not-implemented (media.audio,
+   *  media.clipboard, ...) and unknown ones are reported in
+   *  unavailableOptionalCapabilities with a reason and never granted —
+   *  they do not fail the handshake. This is how a host re-pins
+   *  honestly: require media.video, ask optionally for audio/clipboard,
+   *  surface "unavailable" verbatim instead of claiming them. */
+  optionalCapabilities?: readonly string[];
+}
+
+export interface UnavailableOptionalCapability {
+  /** The name asked for, or null when it was not a string. */
+  capability: string | null;
+  reason: "capability_not_implemented" | "unknown_optional_capability";
 }
 
 export type HandshakeReason =
@@ -86,7 +103,8 @@ export type HandshakeReason =
   | "engine_too_old"
   | "too_many_required_capabilities"
   | "unknown_required_capability"
-  | "capability_not_implemented";
+  | "capability_not_implemented"
+  | "unknown_optional_capability";
 
 export interface HandshakeResult {
   ok: boolean;
@@ -94,9 +112,13 @@ export interface HandshakeResult {
   /** Version this engine reports, always present (even on failure) so a
    *  host can log exactly which pin it actually loaded. */
   engineVersion: string;
-  /** Required capabilities granted, in canonical ENGINE_CAPABILITIES
-   *  order, de-duplicated. Empty unless ok. */
+  /** Required + granted optional capabilities, in canonical
+   *  ENGINE_CAPABILITIES order, de-duplicated. Empty unless ok. */
   negotiatedCapabilities: string[];
+  /** Optional capabilities NOT granted, each with its reason, in
+   *  first-request order, de-duplicated. Empty on failure (negotiation
+   *  never happened) and when every optional was granted. */
+  unavailableOptionalCapabilities: UnavailableOptionalCapability[];
   /** The offending capability name on capability failures, else null. */
   offendingCapability: string | null;
 }
@@ -116,7 +138,8 @@ function parseVersion(v: unknown): [number, number, number] | null {
  *  the engine does not implement. */
 export function negotiateHandshake(request: HandshakeRequest = {}): HandshakeResult {
   const fail = (reason: HandshakeReason, offendingCapability: string | null = null): HandshakeResult =>
-    ({ ok: false, reason, engineVersion: ENGINE_VERSION, negotiatedCapabilities: [], offendingCapability });
+    ({ ok: false, reason, engineVersion: ENGINE_VERSION, negotiatedCapabilities: [],
+       unavailableOptionalCapabilities: [], offendingCapability });
 
   const engine = parseVersion(ENGINE_VERSION)!;
   if (request.minVersion !== undefined) {
@@ -129,7 +152,11 @@ export function negotiateHandshake(request: HandshakeRequest = {}): HandshakeRes
 
   const required = request.requiredCapabilities ?? [];
   if (!Array.isArray(required)) return fail("unknown_required_capability");
-  if (required.length > MAX_REQUIRED_CAPABILITIES)
+  const optional = request.optionalCapabilities ?? [];
+  if (!Array.isArray(optional)) return fail("unknown_optional_capability");
+  if (required.length > MAX_REQUIRED_CAPABILITIES
+      || optional.length > MAX_OPTIONAL_CAPABILITIES
+      || required.length + optional.length > MAX_REQUIRED_CAPABILITIES)
     return fail("too_many_required_capabilities");
 
   const implemented = new Set<string>(ENGINE_CAPABILITIES);
@@ -143,11 +170,28 @@ export function negotiateHandshake(request: HandshakeRequest = {}): HandshakeRes
     granted.add(cap);
   }
 
+  const unavailable: UnavailableOptionalCapability[] = [];
+  const unavailableSeen = new Set<string | null>();
+  for (const cap of optional) {
+    if (typeof cap === "string" && granted.has(cap)) continue;
+    if (typeof cap === "string" && implemented.has(cap)) { granted.add(cap); continue; }
+    const name = typeof cap === "string" ? cap : null;
+    if (unavailableSeen.has(name)) continue;
+    unavailableSeen.add(name);
+    unavailable.push({
+      capability: name,
+      reason: typeof cap === "string" && cap.length > 0 && cap.length <= 128
+          && notImplemented.has(cap)
+        ? "capability_not_implemented" : "unknown_optional_capability",
+    });
+  }
+
   return {
     ok: true,
     reason: "ok",
     engineVersion: ENGINE_VERSION,
     negotiatedCapabilities: ENGINE_CAPABILITIES.filter((c) => granted.has(c)),
+    unavailableOptionalCapabilities: unavailable,
     offendingCapability: null,
   };
 }

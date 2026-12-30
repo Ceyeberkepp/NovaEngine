@@ -27,16 +27,17 @@ import { BoundedPipeline, NovaCache, NovaScheduler, SeverityRouter } from "@cyve
 
 Host apps pin an exact version and wire everything through one adapter module
 (`docs/INTEGRATION.md`, pin manifest `docs/PIN-MANIFEST.md`). At startup the
-adapter negotiates the v0.3.2 handshake (`negotiateHandshake` / Go
+adapter negotiates the handshake (v0.3.2, optional capabilities v0.3.3) (`negotiateHandshake` / Go
 `NegotiateHandshake` / Rust `negotiate_handshake` / C
 `nova_negotiate_handshake`): major version must match, the host minimum must
 not be newer than the engine, and every required capability must be
 implemented — `media.audio` / `media.clipboard` / `media.hardware_encode`
-refuse with `capability_not_implemented`, never a silent grant. Cross-language
+refuse with `capability_not_implemented` when required, and are
+reported unavailable (never granted) when asked for optionally. Cross-language
 parity is pinned by `conformance/vectors.json`, asserted in all four suites.
 Zero runtime dependencies, Node ≥ 18, TypeScript.
 
-## Native components (v0.3.2)
+## Native components (v0.3.3)
 
 CPU-bound hot paths also ship natively, where C/Rust/Go make a measured
 difference (`docs/NATIVE.md` for numbers and honest limits):
@@ -65,7 +66,7 @@ npm run bench # same-host throughput/latency/memory numbers
 ## Docs
 
 - `docs/UNIFIED-ENGINE.md` — core+media+security module map, consumption/pinning
-- `docs/PIN-MANIFEST.md` — v0.3.2 exact pins, handshake, re-pin order (NexusRMM media swap first), source checksums
+- `docs/PIN-MANIFEST.md` — v0.3.3 exact pins, handshake, re-pin order (NexusRMM media swap first), source checksums
 - `docs/MEDIA-ENGINE.md` — media module, codec boundary, honest limits
 - `docs/RMM-MEDIA-SWAP.md` — NexusRMM in-tree → pinned Go module swap + pinning
 - `docs/SECURITY-ENGINE.md` — security module, real vs seam

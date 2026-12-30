@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.3.2"; }
+const char *nova_kernel_version(void) { return "0.3.3"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -401,7 +401,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.2) ----
+/* ---- Handshake / capability negotiation (v0.3.3) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -470,12 +470,18 @@ static void nova_copy_reason(char *out, size_t out_cap, const char *reason) {
     out[n] = '\0';
 }
 
-int nova_negotiate_handshake(const char *min_version,
-                             const char *const *required,
-                             size_t required_count,
-                             char *reason_out, size_t reason_out_cap,
-                             const char **offending_out) {
+int nova_negotiate_handshake_ex(const char *min_version,
+                                const char *const *required,
+                                size_t required_count,
+                                const char *const *optional,
+                                size_t optional_count,
+                                char *reason_out, size_t reason_out_cap,
+                                const char **offending_out,
+                                nova_unavailable_capability *unavailable_out,
+                                size_t unavailable_cap,
+                                size_t *unavailable_count_out) {
     if (offending_out) *offending_out = NULL;
+    if (unavailable_count_out) *unavailable_count_out = 0;
     long engine[3];
     nova_parse_version(nova_kernel_version(), engine);
     if (min_version) {
@@ -493,12 +499,18 @@ int nova_negotiate_handshake(const char *min_version,
             return 0;
         }
     }
-    if (required_count > NOVA_MAX_REQUIRED_CAPABILITIES) {
+    if (required_count > NOVA_MAX_REQUIRED_CAPABILITIES ||
+        optional_count > NOVA_MAX_OPTIONAL_CAPABILITIES ||
+        required_count + optional_count > NOVA_MAX_REQUIRED_CAPABILITIES) {
         nova_copy_reason(reason_out, reason_out_cap, "too_many_required_capabilities");
         return 0;
     }
     if (required_count > 0 && !required) {
         nova_copy_reason(reason_out, reason_out_cap, "unknown_required_capability");
+        return 0;
+    }
+    if (optional_count > 0 && !optional) {
+        nova_copy_reason(reason_out, reason_out_cap, "unknown_optional_capability");
         return 0;
     }
     for (size_t i = 0; i < required_count; i++) {
@@ -526,6 +538,53 @@ int nova_negotiate_handshake(const char *min_version,
             return 0;
         }
     }
+    /* Optional (v0.3.3): implemented = granted (host classifies via the
+     * capability tables); anything else is reported unavailable with a
+     * reason, never granted, and does not fail the handshake. */
+    size_t unavailable_total = 0;
+    for (size_t i = 0; i < optional_count; i++) {
+        const char *cap = optional[i];
+        size_t len = cap ? strlen(cap) : 0;
+        int implemented = 0, not_implemented = 0;
+        if (cap && len > 0 && len <= 128) {
+            for (size_t j = 0; j < nova_capability_count(); j++)
+                if (strcmp(cap, nova_capabilities[j]) == 0) implemented = 1;
+            for (size_t j = 0; j < nova_not_implemented_capability_count(); j++)
+                if (strcmp(cap, nova_not_implemented_capabilities[j]) == 0)
+                    not_implemented = 1;
+        }
+        if (implemented) continue;
+        int duplicate = 0;
+        for (size_t k = 0; k < i; k++) {
+            const char *prev = optional[k];
+            if ((prev == NULL && cap == NULL) ||
+                (prev && cap && strcmp(prev, cap) == 0)) {
+                /* A duplicate of an unavailable name is reported once;
+                 * implemented names never reach here. */
+                duplicate = 1;
+                break;
+            }
+        }
+        if (duplicate) continue;
+        if (unavailable_out && unavailable_total < unavailable_cap) {
+            unavailable_out[unavailable_total].capability = cap;
+            unavailable_out[unavailable_total].reason =
+                not_implemented ? "capability_not_implemented"
+                                : "unknown_optional_capability";
+        }
+        unavailable_total++;
+    }
+    if (unavailable_count_out) *unavailable_count_out = unavailable_total;
     nova_copy_reason(reason_out, reason_out_cap, "ok");
     return 1;
+}
+
+int nova_negotiate_handshake(const char *min_version,
+                             const char *const *required,
+                             size_t required_count,
+                             char *reason_out, size_t reason_out_cap,
+                             const char **offending_out) {
+    return nova_negotiate_handshake_ex(min_version, required, required_count,
+                                       NULL, 0, reason_out, reason_out_cap,
+                                       offending_out, NULL, 0, NULL);
 }

@@ -76,7 +76,7 @@
     "security.watermark",
     "security.redaction"
   ],
-  "engineVersion": "0.3.2",
+  "engineVersion": "0.3.3",
   "fixture": "nova-engine-conformance",
   "fixtureVersion": 1,
   "geometry": [
@@ -125,7 +125,7 @@
   ],
   "handshake": [
     {
-      "minVersion": "0.3.2",
+      "minVersion": "0.3.3",
       "negotiated": [
         "core.pipeline",
         "media.video"
@@ -164,7 +164,7 @@
       "required": []
     },
     {
-      "minVersion": "0.3.3",
+      "minVersion": "0.3.4",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
@@ -238,6 +238,83 @@
       "reason": "unknown_required_capability",
       "required": [
         ""
+      ]
+    },
+    {
+      "minVersion": "0.3.3",
+      "negotiated": [
+        "core.cache",
+        "media.video"
+      ],
+      "ok": true,
+      "optional": [
+        "media.audio",
+        "media.clipboard",
+        "core.cache",
+        "media.audio",
+        "core.teleport"
+      ],
+      "reason": "ok",
+      "required": [
+        "media.video"
+      ],
+      "unavailableOptional": [
+        "media.audio",
+        "capability_not_implemented",
+        "media.clipboard",
+        "capability_not_implemented",
+        "core.teleport",
+        "unknown_optional_capability"
+      ]
+    },
+    {
+      "minVersion": "0.3.3",
+      "negotiated": [],
+      "ok": true,
+      "optional": [
+        "security.yara",
+        ""
+      ],
+      "reason": "ok",
+      "required": [],
+      "unavailableOptional": [
+        "security.yara",
+        "capability_not_implemented",
+        "",
+        "unknown_optional_capability"
+      ]
+    },
+    {
+      "minVersion": "0.3.3",
+      "negotiated": [],
+      "offending": "media.audio",
+      "ok": false,
+      "optional": [
+        "core.cache"
+      ],
+      "reason": "capability_not_implemented",
+      "required": [
+        "media.audio"
+      ],
+      "unavailableOptional": []
+    },
+    {
+      "minVersion": "0.3.2",
+      "negotiated": [
+        "core.pipeline"
+      ],
+      "ok": true,
+      "optional": [
+        "core.pipeline",
+        "media.hardware_encode"
+      ],
+      "reason": "ok",
+      "required": [
+        "core.pipeline"
+      ],
+      "unavailableOptional": [
+        "media.hardware_encode",
+        "capability_not_implemented"
       ]
     }
   ],
@@ -340,7 +417,7 @@
     "security.yara",
     "security.signature_databases"
   ],
-  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
+  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
   "scaleBgra2x2To1x1": {
     "expected": [
       60,

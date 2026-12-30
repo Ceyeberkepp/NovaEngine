@@ -1,4 +1,4 @@
-# Nova Media Engine (Nova Engine module, v0.3.2)
+# Nova Media Engine (Nova Engine module, v0.3.3)
 
 Gustavo's direction (2026-12-29): build the media engine from scratch,
 all of it; reuse the building blocks from Nexus Workspace/NovaNexus media
@@ -78,4 +78,8 @@ consent/audit wrap every stage (host session helper + server audit)
   `capability_not_implemented` in TS/Go/Rust/C. Implemented media
   capabilities are `media.video`, `media.adaptive_bitrate`,
   `media.frame_pacing`, `media.turn_credentials` and
-  `media.signaling_validation` (`docs/PIN-MANIFEST.md`).
+  `media.signaling_validation` (`docs/PIN-MANIFEST.md`). Since v0.3.3
+  a host may ask for audio/clipboard as optional capabilities: the
+  handshake stays ok and reports them unavailable with
+  `capability_not_implemented` — still not implemented, still never
+  claimed.
