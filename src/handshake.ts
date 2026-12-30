@@ -1,4 +1,4 @@
-// Nova Engine handshake / capability negotiation (v0.3.5; handshake
+// Nova Engine handshake / capability negotiation (v0.3.6; handshake
 // introduced v0.3.2, optional capabilities v0.3.3).
 //
 // Why: apps re-pin the engine deliberately, one at a time. Before a host
@@ -16,7 +16,7 @@
 /** Engine version this build reports. Kept in lockstep with
  *  NOVA_ENGINE_VERSION (src/index.ts) and the Go/Rust/C constants;
  *  the conformance fixture asserts all four agree. */
-export const ENGINE_VERSION = "0.3.5";
+export const ENGINE_VERSION = "0.3.6";
 
 /** Capabilities this engine actually implements. A host may require any
  *  of these; negotiation succeeds only if every required capability is

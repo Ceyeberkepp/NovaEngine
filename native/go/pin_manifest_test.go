@@ -42,14 +42,14 @@ func TestPinManifestShippedValidates(t *testing.T) {
 	if r := ValidatePinManifest(m); !r.OK || r.Reason != "ok" {
 		t.Fatalf("shipped manifest: %+v", r)
 	}
-	if Version != "0.3.5" || m.EngineVersion != "0.3.5" {
+	if Version != "0.3.6" || m.EngineVersion != "0.3.6" {
 		t.Fatalf("version %s manifest %s", Version, m.EngineVersion)
 	}
 	if m.Apps[0].Consumer != "nexusrmm-media" || m.Apps[0].Language != "go" {
 		t.Fatalf("first re-pin must be NexusRMM media (Go): %+v", m.Apps[0])
 	}
 	for _, app := range m.Apps {
-		if app.Pin != "0.3.5" || app.HandshakeMinVersion != "0.3.5" {
+		if app.Pin != "0.3.6" || app.HandshakeMinVersion != "0.3.6" {
 			t.Fatalf("%s pin %s handshake %s", app.Consumer, app.Pin, app.HandshakeMinVersion)
 		}
 		if app.Status != "not-repinned" && app.Status != "not-bound" {
@@ -206,5 +206,74 @@ func TestVendoredSourcesConformanceCases(t *testing.T) {
 	}
 	if r := VerifyVendoredSources(shipped, nil, nil); r.OK {
 		t.Fatalf("nil actual must refuse: %+v", r)
+	}
+}
+
+func TestRepinReportConformanceCases(t *testing.T) {
+	raw, err := os.ReadFile("../../conformance/vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		RepinReport []struct {
+			Case                string   `json:"case"`
+			OK                  bool     `json:"ok"`
+			Reason              string   `json:"reason"`
+			Verified            int      `json:"verified"`
+			StatusAfter         string   `json:"statusAfter"`
+			UnavailableOptional []string `json:"unavailableOptional"`
+		} `json:"repinReport"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.RepinReport) == 0 {
+		t.Fatal("no repinReport conformance cases")
+	}
+	shipped := loadPinManifest(t)
+	goSubset := []string{
+		"native/go/handshake.go", "native/go/media.go", "native/go/nova.go",
+		"native/go/pin_manifest.go", "native/go/redact.go",
+		"native/go/security_engine.go",
+	}
+	commit := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, c := range v.RepinReport {
+		actual := map[string]string{}
+		for _, p := range goSubset {
+			actual[p] = shipped.SourceChecksums[p]
+		}
+		consumer, pinCommit := "nexusrmm-media", ""
+		switch c.Case {
+		case "valid_with_commit":
+			pinCommit = commit
+		case "valid_without_commit":
+		case "unknown_consumer":
+			consumer = "no-such-consumer"
+		case "excluded_consumer":
+			consumer = "NovaNexus"
+		case "checksum_mismatch":
+			actual["native/go/nova.go"] = "0000000000000000000000000000000000000000000000000000000000000000"
+		case "invalid_pin_commit":
+			pinCommit = "not-a-commit"
+		default:
+			t.Fatalf("unknown case %s", c.Case)
+		}
+		r := BuildRepinReport(shipped, consumer, actual, goSubset, pinCommit)
+		if r.OK != c.OK || r.Reason != c.Reason || r.Verified != c.Verified ||
+			r.StatusAfter != c.StatusAfter {
+			t.Fatalf("%s: got %+v want ok=%v reason=%s verified=%d statusAfter=%s",
+				c.Case, r, c.OK, c.Reason, c.Verified, c.StatusAfter)
+		}
+		if len(r.UnavailableOptional) != len(c.UnavailableOptional) {
+			t.Fatalf("%s: unavailableOptional %v want %v", c.Case, r.UnavailableOptional, c.UnavailableOptional)
+		}
+		for i := range c.UnavailableOptional {
+			if r.UnavailableOptional[i] != c.UnavailableOptional[i] {
+				t.Fatalf("%s: unavailableOptional %v want %v", c.Case, r.UnavailableOptional, c.UnavailableOptional)
+			}
+		}
+		if c.OK && (r.Pin != Version || r.HandshakeMinVersion != Version || r.PinCommit != pinCommit) {
+			t.Fatalf("%s: pin/handshake/commit not proven: %+v", c.Case, r)
+		}
 	}
 }
