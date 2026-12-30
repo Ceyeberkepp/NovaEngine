@@ -40,10 +40,10 @@ function mutate(name, m) {
   return m;
 }
 
-test("pin manifest: shipped manifest validates at 0.3.6, honest statuses", () => {
-  assert.equal(NOVA_ENGINE_VERSION, "0.3.6");
+test("pin manifest: shipped manifest validates at 0.3.7, honest statuses", () => {
+  assert.equal(NOVA_ENGINE_VERSION, "0.3.7");
   assert.deepEqual(validatePinManifest(shipped), { ok: true, reason: "ok", offending: null });
-  assert.equal(shipped.engineVersion, "0.3.6");
+  assert.equal(shipped.engineVersion, "0.3.7");
   assert.deepEqual(shipped.excluded, ["Nexus Workspace", "NovaNexus"]);
   assert.deepEqual([...shipped.notImplementedCapabilities],
     [...ENGINE_NOT_IMPLEMENTED_CAPABILITIES]);
@@ -51,8 +51,8 @@ test("pin manifest: shipped manifest validates at 0.3.6, honest statuses", () =>
   assert.equal(shipped.apps[0].consumer, "nexusrmm-media");
   assert.equal(shipped.apps[0].language, "go");
   for (const app of shipped.apps) {
-    assert.equal(app.pin, "0.3.6", app.consumer);
-    assert.equal(app.handshakeMinVersion, "0.3.6", app.consumer);
+    assert.equal(app.pin, "0.3.7", app.consumer);
+    assert.equal(app.handshakeMinVersion, "0.3.7", app.consumer);
     assert.ok(app.status === "not-repinned" || app.status === "not-bound", app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.audio"), app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.clipboard"), app.consumer);

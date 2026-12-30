@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   NOVA_ENGINE_VERSION, ENGINE_CAPABILITIES, ENGINE_NOT_IMPLEMENTED_CAPABILITIES,
-  negotiateHandshake, engineHello, scaledGeometry, scaleBGRA, BitrateController,
+  negotiateHandshake, engineHello, verifyExactPin, scaledGeometry, scaleBGRA, BitrateController,
   lossFractionFromStats, LockoutGuard, auditEntryHash, AUDIT_GENESIS_HASH,
   MAX_SCAN_BYTES, MAX_FRAME_DIMENSION, MAX_FRAME_BYTES, MAX_CLIPBOARD_BYTES,
   validateAudioChannelRequest, validateClipboardSyncRequest,
@@ -126,4 +126,21 @@ test("conformance: scanner bounds + pattern + media seams honest", () => {
   assert.equal(caps.audio, false); assert.equal(caps.audioReason, v.mediaSeams.audioReason);
   assert.equal(caps.clipboard, false); assert.equal(caps.clipboardReason, v.mediaSeams.clipboardReason);
   assert.equal(caps.hardwareEncode, v.mediaSeams.hardwareEncode);
+});
+
+test("conformance: exact-pin vectors (v0.3.7, fail-closed)", () => {
+  for (const c of v.exactPin) {
+    const r = verifyExactPin(c.expected);
+    assert.equal(r.ok, c.ok, JSON.stringify(c));
+    assert.equal(r.reason, c.reason, JSON.stringify(c));
+    assert.equal(r.engineVersion, v.engineVersion);
+    assert.equal(r.expectedVersion, c.expected);
+  }
+  // Non-string pins refuse, never throw.
+  for (const bad of [undefined, 37, {}, []]) {
+    const r = verifyExactPin(bad);
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, "invalid_pin_request");
+    assert.equal(r.expectedVersion, null);
+  }
 });

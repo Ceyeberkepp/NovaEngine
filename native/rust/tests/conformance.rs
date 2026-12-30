@@ -5,7 +5,7 @@
 //! reader (test-only; not shipped in the library).
 
 use nova_engine_native::handshake::{
-    engine_hello, negotiate_handshake, HandshakeRequest, ENGINE_CAPABILITIES,
+    engine_hello, negotiate_handshake, verify_exact_pin, HandshakeRequest, ENGINE_CAPABILITIES,
     ENGINE_NOT_IMPLEMENTED_CAPABILITIES, MAX_REQUIRED_CAPABILITIES,
 };
 use nova_engine_native::media::{
@@ -394,4 +394,22 @@ fn conformance_media_seams_honest() {
     assert!(!caps.clipboard);
     assert_eq!(caps.clipboard_reason, Some(seams.get("clipboardReason").as_str()));
     assert_eq!(caps.hardware_encode, seams.get("hardwareEncode").as_bool());
+}
+
+#[test]
+fn conformance_exact_pin() {
+    let v = vectors();
+    let cases = v.get("exactPin").as_arr();
+    assert!(cases.len() >= 10, "exactPin cases = {}", cases.len());
+    for c in cases {
+        let expected = match c.get("expected") {
+            Json::Null => "",
+            other => other.as_str(),
+        };
+        let r = verify_exact_pin(expected);
+        assert_eq!(r.ok, c.get("ok").as_bool(), "{c:?}");
+        assert_eq!(r.reason, c.get("reason").as_str(), "{c:?}");
+        assert_eq!(r.engine_version, v.get("engineVersion").as_str());
+        assert_eq!(r.expected_version, expected);
+    }
 }

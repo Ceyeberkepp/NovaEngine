@@ -1,6 +1,6 @@
 package nova
 
-// Nova Engine handshake / capability negotiation (v0.3.6; handshake
+// Nova Engine handshake / capability negotiation (v0.3.7; handshake
 // introduced v0.3.2, optional capabilities v0.3.3) — Go mirror of
 // src/handshake.ts. Semantics identical in TS/Go/Rust/C and pinned by
 // ../../conformance/vectors.json, asserted in all four test suites.
@@ -215,6 +215,52 @@ type EngineHello struct {
 	Version        string   `json:"version"`
 	Capabilities   []string `json:"capabilities"`
 	NotImplemented []string `json:"notImplemented"`
+}
+
+// ExactPinResult is the exact-pin verification outcome (v0.3.7).
+type ExactPinResult struct {
+	OK              bool   `json:"ok"`
+	Reason          string `json:"reason"`
+	EngineVersion   string `json:"engineVersion"`
+	ExpectedVersion string `json:"expectedVersion"`
+}
+
+// VerifyExactPin proves the loaded engine is EXACTLY the pinned
+// version (v0.3.7). The handshake proves "at least the minimum";
+// hosts pin exact versions (docs/PIN-MANIFEST.md), so a
+// newer-but-unpinned copy is just as wrong as a stale one and must
+// refuse at startup. Fail-closed: a range ("^0.3.7"), a "v" prefix, a
+// partial version, surrounding whitespace, or a non-canonical form
+// ("00.3.7") is invalid_pin_request; a canonical version that is not
+// this engine is pin_mismatch. Identical in TS/Rust/C, pinned by
+// conformance exactPin cases.
+func VerifyExactPin(expectedVersion string) ExactPinResult {
+	major, minor, patch, ok := parseEngineVersion(expectedVersion)
+	if !ok || expectedVersion != itoa3(major, minor, patch) {
+		return ExactPinResult{OK: false, Reason: "invalid_pin_request",
+			EngineVersion: Version, ExpectedVersion: expectedVersion}
+	}
+	if expectedVersion != Version {
+		return ExactPinResult{OK: false, Reason: "pin_mismatch",
+			EngineVersion: Version, ExpectedVersion: expectedVersion}
+	}
+	return ExactPinResult{OK: true, Reason: "ok",
+		EngineVersion: Version, ExpectedVersion: expectedVersion}
+}
+
+func itoa3(major, minor, patch int) string {
+	itoa := func(n int) string {
+		if n == 0 {
+			return "0"
+		}
+		digits := []byte{}
+		for n > 0 {
+			digits = append([]byte{byte('0' + n%10)}, digits...)
+			n /= 10
+		}
+		return string(digits)
+	}
+	return itoa(major) + "." + itoa(minor) + "." + itoa(patch)
 }
 
 func Hello() EngineHello {

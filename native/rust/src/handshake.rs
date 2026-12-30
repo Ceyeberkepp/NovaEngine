@@ -1,4 +1,4 @@
-//! Nova Engine handshake / capability negotiation (v0.3.6; handshake
+//! Nova Engine handshake / capability negotiation (v0.3.7; handshake
 //! introduced v0.3.2, optional capabilities v0.3.3) — Rust mirror
 //! of `src/handshake.ts`. Semantics identical in TS/Go/Rust/C and pinned
 //! by `conformance/vectors.json`, asserted in all four test suites.
@@ -211,5 +211,51 @@ pub fn engine_hello() -> EngineHello {
         version: NOVA_ENGINE_VERSION,
         capabilities: ENGINE_CAPABILITIES,
         not_implemented: ENGINE_NOT_IMPLEMENTED_CAPABILITIES,
+    }
+}
+
+/// Exact-pin verification outcome (v0.3.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExactPinResult {
+    pub ok: bool,
+    pub reason: &'static str,
+    /// Version actually loaded, present even on failure.
+    pub engine_version: &'static str,
+    pub expected_version: String,
+}
+
+/// Verify the loaded engine is EXACTLY the pinned version (v0.3.7).
+/// The handshake proves "at least the minimum"; hosts pin exact
+/// versions (`docs/PIN-MANIFEST.md`), so a newer-but-unpinned copy is
+/// just as wrong as a stale one and must refuse at startup.
+/// Fail-closed: a range ("^0.3.7"), a "v" prefix, a partial version,
+/// surrounding whitespace, or a non-canonical form ("00.3.7") is
+/// `invalid_pin_request`; a canonical version that is not this engine
+/// is `pin_mismatch`. Identical in TS/Go/C, pinned by conformance
+/// exactPin cases.
+pub fn verify_exact_pin(expected_version: &str) -> ExactPinResult {
+    let canonical = parse_version(expected_version)
+        .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}"));
+    if canonical.as_deref() != Some(expected_version) {
+        return ExactPinResult {
+            ok: false,
+            reason: "invalid_pin_request",
+            engine_version: NOVA_ENGINE_VERSION,
+            expected_version: expected_version.to_string(),
+        };
+    }
+    if expected_version != NOVA_ENGINE_VERSION {
+        return ExactPinResult {
+            ok: false,
+            reason: "pin_mismatch",
+            engine_version: NOVA_ENGINE_VERSION,
+            expected_version: expected_version.to_string(),
+        };
+    }
+    ExactPinResult {
+        ok: true,
+        reason: "ok",
+        engine_version: NOVA_ENGINE_VERSION,
+        expected_version: expected_version.to_string(),
     }
 }

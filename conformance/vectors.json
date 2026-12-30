@@ -76,7 +76,69 @@
     "security.watermark",
     "security.redaction"
   ],
-  "engineVersion": "0.3.6",
+  "engineVersion": "0.3.7",
+  "exactPin": [
+    {
+      "expected": "0.3.7",
+      "ok": true,
+      "reason": "ok"
+    },
+    {
+      "expected": "0.3.6",
+      "ok": false,
+      "reason": "pin_mismatch"
+    },
+    {
+      "expected": "0.3.8",
+      "ok": false,
+      "reason": "pin_mismatch"
+    },
+    {
+      "expected": "1.0.0",
+      "ok": false,
+      "reason": "pin_mismatch"
+    },
+    {
+      "expected": "^0.3.7",
+      "ok": false,
+      "reason": "invalid_pin_request"
+    },
+    {
+      "expected": "~0.3.7",
+      "ok": false,
+      "reason": "invalid_pin_request"
+    },
+    {
+      "expected": "v0.3.7",
+      "ok": false,
+      "reason": "invalid_pin_request"
+    },
+    {
+      "expected": "0.3",
+      "ok": false,
+      "reason": "invalid_pin_request"
+    },
+    {
+      "expected": "00.3.7",
+      "ok": false,
+      "reason": "invalid_pin_request"
+    },
+    {
+      "expected": "0.3.7 ",
+      "ok": false,
+      "reason": "invalid_pin_request"
+    },
+    {
+      "expected": "",
+      "ok": false,
+      "reason": "invalid_pin_request"
+    },
+    {
+      "expected": null,
+      "ok": false,
+      "reason": "invalid_pin_request"
+    }
+  ],
   "fixture": "nova-engine-conformance",
   "fixtureVersion": 1,
   "geometry": [
@@ -125,7 +187,7 @@
   ],
   "handshake": [
     {
-      "minVersion": "0.3.6",
+      "minVersion": "0.3.7",
       "negotiated": [
         "core.pipeline",
         "media.video"
@@ -164,7 +226,7 @@
       "required": []
     },
     {
-      "minVersion": "0.3.7",
+      "minVersion": "0.3.8",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
@@ -241,7 +303,7 @@
       ]
     },
     {
-      "minVersion": "0.3.6",
+      "minVersion": "0.3.7",
       "negotiated": [
         "core.cache",
         "media.video"
@@ -268,7 +330,7 @@
       ]
     },
     {
-      "minVersion": "0.3.6",
+      "minVersion": "0.3.7",
       "negotiated": [],
       "ok": true,
       "optional": [
@@ -285,7 +347,7 @@
       ]
     },
     {
-      "minVersion": "0.3.6",
+      "minVersion": "0.3.7",
       "negotiated": [],
       "offending": "media.audio",
       "ok": false,
@@ -417,7 +479,7 @@
     "security.yara",
     "security.signature_databases"
   ],
-  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; v0.3.4 pinManifest and v0.3.5 vendoredSources and v0.3.6 repinReport cases are asserted in TS/Go only \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
+  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities and v0.3.7 exactPin cases asserted in all four suites; v0.3.4 pinManifest and v0.3.5 vendoredSources and v0.3.6 repinReport cases are asserted in TS/Go only \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
   "pinManifest": [
     {
       "case": "valid",
