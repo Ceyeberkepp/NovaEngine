@@ -76,7 +76,7 @@
     "security.watermark",
     "security.redaction"
   ],
-  "engineVersion": "0.3.3",
+  "engineVersion": "0.3.4",
   "fixture": "nova-engine-conformance",
   "fixtureVersion": 1,
   "geometry": [
@@ -125,7 +125,7 @@
   ],
   "handshake": [
     {
-      "minVersion": "0.3.3",
+      "minVersion": "0.3.4",
       "negotiated": [
         "core.pipeline",
         "media.video"
@@ -164,7 +164,7 @@
       "required": []
     },
     {
-      "minVersion": "0.3.4",
+      "minVersion": "0.3.5",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
@@ -241,7 +241,7 @@
       ]
     },
     {
-      "minVersion": "0.3.3",
+      "minVersion": "0.3.4",
       "negotiated": [
         "core.cache",
         "media.video"
@@ -268,7 +268,7 @@
       ]
     },
     {
-      "minVersion": "0.3.3",
+      "minVersion": "0.3.4",
       "negotiated": [],
       "ok": true,
       "optional": [
@@ -285,7 +285,7 @@
       ]
     },
     {
-      "minVersion": "0.3.3",
+      "minVersion": "0.3.4",
       "negotiated": [],
       "offending": "media.audio",
       "ok": false,
@@ -417,7 +417,74 @@
     "security.yara",
     "security.signature_databases"
   ],
-  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
+  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; v0.3.4 pinManifest cases are asserted in TS/Go only \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
+  "pinManifest": [
+    {
+      "case": "valid",
+      "ok": true,
+      "reason": "ok"
+    },
+    {
+      "case": "range_pin",
+      "ok": false,
+      "reason": "non_exact_pin"
+    },
+    {
+      "case": "required_audio",
+      "ok": false,
+      "reason": "required_capability_not_implemented"
+    },
+    {
+      "case": "required_clipboard",
+      "ok": false,
+      "reason": "required_capability_not_implemented"
+    },
+    {
+      "case": "unknown_required",
+      "ok": false,
+      "reason": "unknown_required_capability"
+    },
+    {
+      "case": "optional_overlap",
+      "ok": false,
+      "reason": "optional_overlaps_required"
+    },
+    {
+      "case": "unknown_optional",
+      "ok": false,
+      "reason": "unknown_optional_capability"
+    },
+    {
+      "case": "excluded_app",
+      "ok": false,
+      "reason": "excluded_app_present"
+    },
+    {
+      "case": "duplicate_consumer",
+      "ok": false,
+      "reason": "duplicate_app"
+    },
+    {
+      "case": "wrong_engine_version",
+      "ok": false,
+      "reason": "engine_version_mismatch"
+    },
+    {
+      "case": "missing_checksum",
+      "ok": false,
+      "reason": "missing_checksum"
+    },
+    {
+      "case": "invalid_checksum",
+      "ok": false,
+      "reason": "invalid_checksum"
+    },
+    {
+      "case": "repinned_without_commit",
+      "ok": false,
+      "reason": "invalid_status"
+    }
+  ],
   "scaleBgra2x2To1x1": {
     "expected": [
       60,

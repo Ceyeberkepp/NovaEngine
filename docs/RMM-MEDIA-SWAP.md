@@ -7,24 +7,24 @@ identical semantics, not a redesign. Host design, consent, audit, capture,
 transport, and input injection stay RMM's. **Nexus Workspace/NovaNexus is
 not touched** — its media blocks are the patterns reused, nothing more.
 
-## Pin (v0.3.3 — first re-pin; see `docs/PIN-MANIFEST.md`)
+## Pin (v0.3.4 — first re-pin; see `docs/PIN-MANIFEST.md`)
 
 Go module path: `github.com/Ceyeberkepp/NovaEngine/native/go`
 (`native/go/go.mod`). Two honest pinning routes, pick one in the RMM PR:
 
 1. **Vendored copy (current distribution model):** copy `native/go/*.go`
-   (not `*_test.go`) at the exact v0.3.3 merge commit into the RMM tree
-   under its vendor/adapter path, record `nova-engine 0.3.3 <commit>`
+   (not `*_test.go`) at the exact v0.3.4 merge commit into the RMM tree
+   under its vendor/adapter path, record `nova-engine 0.3.4 <commit>`
    beside it and verify sources against `docs/PIN-MANIFEST.md` checksums.
    Installers never fetch the engine at install time.
 2. **Go module require:** `require github.com/Ceyeberkepp/NovaEngine/native/go …`
    A module in a repo subdirectory needs a **subdirectory tag**
-   (`native/go/v0.3.3`) for a semver require; a plain repo tag `v0.3.3`
+   (`native/go/v0.3.4`) for a semver require; a plain repo tag `v0.3.4`
    does not version the submodule. Until that tag exists, a require must
-   use the commit pseudo-version. Do not write `v0.3.3` in `go.mod` and
+   use the commit pseudo-version. Do not write `v0.3.4` in `go.mod` and
    assume it resolves — verify with `go mod download` in the RMM PR.
 
-TypeScript hosts pin `"@cyverax/nova-engine": "0.3.3"` exactly through
+TypeScript hosts pin `"@cyverax/nova-engine": "0.3.4"` exactly through
 their one adapter module (`docs/INTEGRATION.md`); Rust hosts pin the
 crate by git rev / path at the same commit. One engine version per app,
 upgraded deliberately, adapter-only diffs.
@@ -47,7 +47,7 @@ upgraded deliberately, adapter-only diffs.
 | Clipboard seam | `ClipboardSyncRequest`, `ValidateClipboardSyncRequest(r)` | v0.3.1: text/plain only, ≤ `MaxClipboardBytes` (256 KiB), explicit consent; **not implemented**; file transfer stays its own signed host feature |
 
 At startup the agent negotiates the handshake
-(`NegotiateHandshake`, `MinVersion: "0.3.3"`, requiring e.g.
+(`NegotiateHandshake`, `MinVersion: "0.3.4"`, requiring e.g.
 `media.video`, `media.adaptive_bitrate`, `media.frame_pacing`,
 `media.turn_credentials`, `media.signaling_validation`, and asking
 optionally — v0.3.3 `OptionalCapabilities` — for `media.audio` and
@@ -57,6 +57,12 @@ audio/clipboard come back in `UnavailableOptionalCapabilities` with
 `capability_not_implemented` — surface that in the console/hello
 exactly as `audio:false` / `clipboard:false`; requiring them still
 fails the handshake by design.
+
+Before the swap, validate `pin-manifest.json` with the engine's own
+`ValidatePinManifest` (Go, v0.3.4) and verify the vendored sources
+against its `sourceChecksums`; the `nexusrmm-media` entry (order 1,
+status `not-repinned` until this swap lands with its commit recorded)
+is this consumer's contract. Audio/clipboard stay optional-only there.
 
 Delete the in-tree copy only after the RMM test suite passes against the
 pinned module with the same capability strings. Keep RMM's own tests for

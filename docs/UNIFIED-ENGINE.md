@@ -1,4 +1,4 @@
-# Nova Engine — unified engine (v0.3.3)
+# Nova Engine — unified engine (v0.3.4)
 
 Direction (Gustavo, 2026-12-29): *"nova engine should do all i told also
 should be a media engine a security engine does all"* — plus earlier the
@@ -36,14 +36,17 @@ security primitives landed in all four in v0.3.0.
   version and wires it through one thin `nova-adapter` module
   (`docs/INTEGRATION.md`). Host design, data model, and enforcement
   rules stay the host's; the engine never changes them.
-- Apps pinning older versions move to v0.3.3 deliberately, one app at a
+- Apps pinning older versions move to v0.3.4 deliberately, one app at a
   time, adapter-only diffs, in the order in `docs/PIN-MANIFEST.md`
   (NexusRMM media swap first, then Eyeofhorus, NexusRMM TS, Nexus CRM,
   NovaMDM when directed, HorusSupport, NovaCloud/Nova Horizon,
   LightNas/ReForge). v0.3.2 added the version/capability handshake
   (fail-closed), shared conformance fixture and pin manifest; v0.3.3
   adds optional capabilities to that handshake (audio/clipboard asked
-  optionally are reported unavailable, never granted). Both additive
+  optionally are reported unavailable, never granted); v0.3.4 adds the
+  machine-readable `pin-manifest.json` + fail-closed validator
+  (`validatePinManifest` TS / `ValidatePinManifest` Go) so the re-pin
+  contract is data a host can check, not only prose. All additive
   (`CHANGELOG.md`).
   NovaMDM was declared not bound — it adopts when its owner directs,
   same adapter pattern; nothing here forces it.
@@ -52,7 +55,7 @@ security primitives landed in all four in v0.3.0.
   extracted from, so RMM swaps the in-tree copy for the pinned Go module
   (`native/go` media) with identical semantics/capability reporting.
   Exact mapping + pinning routes: `docs/RMM-MEDIA-SWAP.md` (note the Go
-  subdirectory-tag rule: `native/go/v0.3.3`, a plain repo tag does not
+  subdirectory-tag rule: `native/go/v0.3.4`, a plain repo tag does not
   version the submodule).
 - Distribution unchanged: engine ships **inside** each host's build
   (vendored tarball / git dependency); installers stay one-click and
@@ -62,9 +65,10 @@ security primitives landed in all four in v0.3.0.
 
 Semver, `0.x`: minor = new primitives, patch = fixes; breaking changes
 bump minor and are called out in `CHANGELOG.md` with the adapter
-migration. v0.3.0–v0.3.3 are additive — pinning apps upgrade without
+migration. v0.3.0–v0.3.4 are additive — pinning apps upgrade without
 adapter rewrites (v0.3.2 adds the handshake adapters should wire at
-startup; v0.3.3 adds its optional-capability list). Each release: tag `vX.Y.Z` (plus `native/go/vX.Y.Z`
+startup; v0.3.3 adds its optional-capability list;
+  v0.3.4 adds the pin manifest + validator). Each release: tag `vX.Y.Z` (plus `native/go/vX.Y.Z`
 for the Go submodule), changelog entry, tests in all four languages
 green, conformance fixture updated. Tags are still outstanding — the
 GitHub connector has no tag/release tool; they need a manual tag or a

@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.3.4 — 2026-12-29
+Machine-readable app re-pin manifest — the re-pin contract as data.
+Additive, API-stable: no v0.3.3 interface changed. Nexus
+Workspace/NovaNexus remains excluded/untouched. Apps are still
+**not re-pinned** — NexusRMM media swap remains FIRST
+(`docs/RMM-MEDIA-SWAP.md`), now against 0.3.4.
+
+- `pin-manifest.json` (schemaVersion 1, repo root, shipped in the
+  package `files`): engineVersion 0.3.4, excluded
+  [Nexus Workspace, NovaNexus], notImplementedCapabilities verbatim
+  from the handshake, `apps[]` in PIN-MANIFEST re-pin order
+  (nexusrmm-media Go first, then Eyeofhorus, nexusrmm-ts, Nexus CRM,
+  NovaMDM `not-bound`, HorusSupport, NovaCloud, Nova Horizon,
+  LightNas, ReForge) each with exact pin + handshakeMinVersion 0.3.4,
+  required/optional capabilities (media.audio/media.clipboard
+  **optional-only, never required**; feed/YARA/signature-DB seams
+  optional for Eyeofhorus), honest status (`not-repinned` /
+  `not-bound` — nothing claims a re-pin that has not landed), and
+  `sourceChecksums`: SHA-256 for the 38 source files (same set as the
+  PIN-MANIFEST table; the manifest and that doc exclude themselves).
+- Validator `validatePinManifest` (TS `src/pin-manifest.ts`, exported)
+  + `ValidatePinManifest` (Go `native/go/pin_manifest.go`, for the
+  Go-first RMM swap): pure, fail-closed, bounded (apps ≤32,
+  capabilities ≤64, strings ≤128). Refuses wrong schema/engine
+  version, excluded-list or not-implemented mismatch, excluded app
+  present, duplicate consumer, broken re-pin order, non-exact/range
+  pin, handshake-version mismatch, required not-implemented
+  (`required_capability_not_implemented` — audio/clipboard included)
+  or unknown capability, optional overlapping required or unknown,
+  duplicate capability, `re-pinned` status without the host
+  `pinCommit` proving it, and missing/unknown/invalid checksum
+  entries. Rust/C do not parse the manifest (host re-pin tooling,
+  neither ships a JSON parser) — no parity claimed there.
+- Conformance: `pinManifest` mutation cases (13) asserted identically
+  by the TS and Go suites against the shipped manifest; TS suite also
+  asserts every shipped checksum value matches this tree. Fixture
+  version stays 1.
+- Tests: TS 61, Go vet+test, Rust 28 unit + 5 conformance, C kernel
+  (incl. conformance) — all passing.
+- Docs: PIN-MANIFEST / RMM swap / INTEGRATION / UNIFIED / README /
+  MEDIA / SECURITY / ARCHITECTURE updated to 0.3.4, checksums
+  regenerated.
+- Honest limits unchanged: capture UNVERIFIED on a real machine,
+  audio/clipboard/hardware-encode not implemented, feeds/YARA/
+  signature DBs host-loaded seams, native not bound into Node hosts,
+  not full production. No tag/release object yet (connector has no
+  tag tool; Go submodule needs a `native/go/v0.3.4` subdirectory tag
+  for a semver require) — pin by exact version + merge commit.
+
 ## 0.3.3 — 2026-12-29
 Optional capabilities in the handshake — the re-pin slice. Additive,
 API-stable: no v0.3.2 interface changed (C gains
