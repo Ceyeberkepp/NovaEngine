@@ -31,11 +31,15 @@ test("conformance: handshake vectors (fail-closed, audio/clipboard refused)", ()
     const r = negotiateHandshake({
       minVersion: c.minVersion ?? undefined,
       requiredCapabilities: c.required,
+      optionalCapabilities: c.optional ?? [],
     });
     assert.equal(r.ok, c.ok, JSON.stringify(c));
     assert.equal(r.reason, c.reason, JSON.stringify(c));
     assert.equal(r.engineVersion, v.engineVersion);
     assert.deepEqual(r.negotiatedCapabilities, c.negotiated, JSON.stringify(c));
+    const flat = [];
+    for (const u of r.unavailableOptionalCapabilities) flat.push(u.capability, u.reason);
+    assert.deepEqual(flat, c.unavailableOptional ?? [], JSON.stringify(c));
     if (c.offending) assert.equal(r.offendingCapability, c.offending);
   }
   const tooMany = negotiateHandshake({
@@ -43,6 +47,25 @@ test("conformance: handshake vectors (fail-closed, audio/clipboard refused)", ()
   });
   assert.equal(tooMany.ok, false);
   assert.equal(tooMany.reason, "too_many_required_capabilities");
+  // Optional bound: required+optional combined >64 fails closed too.
+  const tooManyCombined = negotiateHandshake({
+    requiredCapabilities: ["core.pipeline"],
+    optionalCapabilities: Array.from({ length: 64 }, () => "core.cache"),
+  });
+  assert.equal(tooManyCombined.ok, false);
+  assert.equal(tooManyCombined.reason, "too_many_required_capabilities");
+  // Audio/clipboard as OPTIONAL: handshake ok, never granted, honest reason.
+  const opt = negotiateHandshake({
+    minVersion: v.engineVersion,
+    requiredCapabilities: ["media.video"],
+    optionalCapabilities: ["media.audio", "media.clipboard"],
+  });
+  assert.equal(opt.ok, true);
+  assert.deepEqual(opt.negotiatedCapabilities, ["media.video"]);
+  assert.deepEqual(opt.unavailableOptionalCapabilities, [
+    { capability: "media.audio", reason: "capability_not_implemented" },
+    { capability: "media.clipboard", reason: "capability_not_implemented" },
+  ]);
 });
 
 test("conformance: geometry + scale vectors", () => {

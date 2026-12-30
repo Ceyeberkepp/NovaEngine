@@ -19,10 +19,13 @@ type conformanceVectors struct {
 	Handshake      []struct {
 		MinVersion *string  `json:"minVersion"`
 		Required   []string `json:"required"`
-		OK         bool     `json:"ok"`
-		Reason     string   `json:"reason"`
-		Negotiated []string `json:"negotiated"`
-		Offending  string   `json:"offending"`
+		Optional   []string `json:"optional"`
+		// Flat [capability, reason, ...] pairs (see vectors note).
+		UnavailableOptional []string `json:"unavailableOptional"`
+		OK                  bool     `json:"ok"`
+		Reason              string   `json:"reason"`
+		Negotiated          []string `json:"negotiated"`
+		Offending           string   `json:"offending"`
 	} `json:"handshake"`
 	Geometry []struct {
 		W, H, MaxWidth, OutW, OutH int
@@ -162,7 +165,7 @@ func TestConformanceHandshake(t *testing.T) {
 		if c.MinVersion != nil {
 			min = *c.MinVersion
 		}
-		r := NegotiateHandshake(HandshakeRequest{MinVersion: min, RequiredCapabilities: c.Required})
+		r := NegotiateHandshake(HandshakeRequest{MinVersion: min, RequiredCapabilities: c.Required, OptionalCapabilities: c.Optional})
 		if r.OK != c.OK || r.Reason != c.Reason || r.EngineVersion != v.EngineVersion {
 			t.Fatalf("handshake %+v = %+v", c, r)
 		}
@@ -177,6 +180,17 @@ func TestConformanceHandshake(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("handshake %+v negotiated %v want %v", c, got, want)
 		}
+		flat := []string{}
+		for _, u := range r.UnavailableOptionalCapabilities {
+			flat = append(flat, u.Capability, u.Reason)
+		}
+		wantFlat := c.UnavailableOptional
+		if wantFlat == nil {
+			wantFlat = []string{}
+		}
+		if !reflect.DeepEqual(flat, wantFlat) {
+			t.Fatalf("handshake %+v unavailable %v want %v", c, flat, wantFlat)
+		}
 		if c.Offending != "" && r.OffendingCapability != c.Offending {
 			t.Fatalf("handshake %+v offending %q want %q", c, r.OffendingCapability, c.Offending)
 		}
@@ -187,6 +201,19 @@ func TestConformanceHandshake(t *testing.T) {
 	}
 	if r := NegotiateHandshake(HandshakeRequest{RequiredCapabilities: tooMany}); r.OK || r.Reason != "too_many_required_capabilities" {
 		t.Fatalf("oversized handshake = %+v", r)
+	} // Required+optional combined >64 fails closed; audio/clipboard as
+	// OPTIONAL is ok, never granted, honest reason.
+	opt64 := make([]string, MaxOptionalCapabilities)
+	for i := range opt64 {
+		opt64[i] = "core.cache"
+	}
+	if r := NegotiateHandshake(HandshakeRequest{RequiredCapabilities: []string{"core.pipeline"}, OptionalCapabilities: opt64}); r.OK || r.Reason != "too_many_required_capabilities" {
+		t.Fatalf("combined oversized handshake = %+v", r)
+	}
+	r := NegotiateHandshake(HandshakeRequest{MinVersion: v.EngineVersion, RequiredCapabilities: []string{"media.video"}, OptionalCapabilities: []string{"media.audio", "media.clipboard"}})
+	if !r.OK || !reflect.DeepEqual(r.NegotiatedCapabilities, []string{"media.video"}) ||
+		!reflect.DeepEqual(r.UnavailableOptionalCapabilities, []UnavailableOptionalCapability{{"media.audio", "capability_not_implemented"}, {"media.clipboard", "capability_not_implemented"}}) {
+		t.Fatalf("optional audio/clipboard handshake = %+v", r)
 	}
 }
 

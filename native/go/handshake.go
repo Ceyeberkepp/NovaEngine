@@ -1,6 +1,7 @@
 package nova
 
-// Nova Engine handshake / capability negotiation (v0.3.2) — Go mirror of
+// Nova Engine handshake / capability negotiation (v0.3.3; handshake
+// introduced v0.3.2, optional capabilities v0.3.3) — Go mirror of
 // src/handshake.ts. Semantics identical in TS/Go/Rust/C and pinned by
 // ../../conformance/vectors.json, asserted in all four test suites.
 //
@@ -53,7 +54,11 @@ var EngineNotImplementedCapabilities = []string{
 }
 
 // MaxRequiredCapabilities bounds a handshake request fail-closed.
+// Required + optional combined are bound by the same limit.
 const MaxRequiredCapabilities = 64
+
+// MaxOptionalCapabilities bounds the optional list fail-closed.
+const MaxOptionalCapabilities = 64
 
 // HandshakeRequest is what a host adapter asks for at startup.
 type HandshakeRequest struct {
@@ -63,6 +68,17 @@ type HandshakeRequest struct {
 	MinVersion string
 	// RequiredCapabilities must all be implemented.
 	RequiredCapabilities []string
+	// OptionalCapabilities (v0.3.3) are granted when implemented;
+	// not-implemented (media.audio, media.clipboard, ...) and unknown
+	// names are reported unavailable with a reason, never granted, and
+	// do not fail the handshake.
+	OptionalCapabilities []string
+}
+
+// UnavailableOptionalCapability is one optional capability not granted.
+type UnavailableOptionalCapability struct {
+	Capability string `json:"capability"`
+	Reason     string `json:"reason"`
 }
 
 // HandshakeResult reports the outcome. EngineVersion is always the
@@ -72,7 +88,10 @@ type HandshakeResult struct {
 	Reason                 string   `json:"reason"`
 	EngineVersion          string   `json:"engineVersion"`
 	NegotiatedCapabilities []string `json:"negotiatedCapabilities"`
-	OffendingCapability    string   `json:"offendingCapability,omitempty"`
+	// UnavailableOptionalCapabilities: optional names not granted, in
+	// first-request order, de-duplicated. Empty on failure.
+	UnavailableOptionalCapabilities []UnavailableOptionalCapability `json:"unavailableOptionalCapabilities"`
+	OffendingCapability             string                          `json:"offendingCapability,omitempty"`
 }
 
 func parseEngineVersion(v string) (major, minor, patch int, ok bool) {
@@ -114,7 +133,9 @@ func parseEngineVersion(v string) (major, minor, patch int, ok bool) {
 func NegotiateHandshake(req HandshakeRequest) HandshakeResult {
 	fail := func(reason, offending string) HandshakeResult {
 		return HandshakeResult{OK: false, Reason: reason, EngineVersion: Version,
-			NegotiatedCapabilities: []string{}, OffendingCapability: offending}
+			NegotiatedCapabilities:          []string{},
+			UnavailableOptionalCapabilities: []UnavailableOptionalCapability{},
+			OffendingCapability:             offending}
 	}
 	eMajor, eMinor, ePatch, _ := parseEngineVersion(Version)
 	if req.MinVersion != "" {
@@ -129,7 +150,9 @@ func NegotiateHandshake(req HandshakeRequest) HandshakeResult {
 			return fail("engine_too_old", "")
 		}
 	}
-	if len(req.RequiredCapabilities) > MaxRequiredCapabilities {
+	if len(req.RequiredCapabilities) > MaxRequiredCapabilities ||
+		len(req.OptionalCapabilities) > MaxOptionalCapabilities ||
+		len(req.RequiredCapabilities)+len(req.OptionalCapabilities) > MaxRequiredCapabilities {
 		return fail("too_many_required_capabilities", "")
 	}
 	implemented := make(map[string]bool, len(EngineCapabilities))
@@ -153,6 +176,26 @@ func NegotiateHandshake(req HandshakeRequest) HandshakeResult {
 		}
 		granted[cap] = true
 	}
+	unavailable := []UnavailableOptionalCapability{}
+	unavailableSeen := map[string]bool{}
+	for _, cap := range req.OptionalCapabilities {
+		if granted[cap] {
+			continue
+		}
+		if implemented[cap] {
+			granted[cap] = true
+			continue
+		}
+		if unavailableSeen[cap] {
+			continue
+		}
+		unavailableSeen[cap] = true
+		reason := "unknown_optional_capability"
+		if cap != "" && len(cap) <= 128 && notImplemented[cap] {
+			reason = "capability_not_implemented"
+		}
+		unavailable = append(unavailable, UnavailableOptionalCapability{Capability: cap, Reason: reason})
+	}
 	negotiated := []string{}
 	for _, c := range EngineCapabilities {
 		if granted[c] {
@@ -160,7 +203,8 @@ func NegotiateHandshake(req HandshakeRequest) HandshakeResult {
 		}
 	}
 	return HandshakeResult{OK: true, Reason: "ok", EngineVersion: Version,
-		NegotiatedCapabilities: negotiated}
+		NegotiatedCapabilities:          negotiated,
+		UnavailableOptionalCapabilities: unavailable}
 }
 
 // EngineHello is the startup hello a host logs/surfaces verbatim: exact

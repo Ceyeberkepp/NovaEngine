@@ -31,7 +31,7 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.2) ----
+/* ---- Cross-language conformance (v0.3.3) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
  * C kernel has no SHA-256 / RTCStats loss step, so auditChain and
@@ -208,6 +208,8 @@ static void run_conformance(void) {
         const char *obj_end = conf_obj_end(obj);
         char min_version[64], want_reason[64], want_offending[64] = "";
         char required[8][64], negotiated[8][64];
+        char optional[8][64], want_unavailable[16][64];
+        int nopt = 0, nwant_unavailable = 0;
         conf_cur = obj;
         int min_kind = conf_string("minVersion", min_version, sizeof(min_version));
         conf_cur = obj;
@@ -222,6 +224,21 @@ static void run_conformance(void) {
         conf_cur = obj;
         if (!conf_find("negotiated")) { conf_fail("negotiated"); return; }
         int nneg = conf_string_array(negotiated, 8);
+        /* Optional + unavailableOptional (v0.3.3), bounded to this
+         * object: conf_find would otherwise run into the next case. */
+        {
+            const char *opt_at = strstr(obj, "\"optional\"");
+            if (opt_at && opt_at < obj_end) {
+                conf_cur = obj;
+                if (conf_find("optional")) nopt = conf_string_array(optional, 8);
+            }
+            const char *un_at = strstr(obj, "\"unavailableOptional\"");
+            if (un_at && un_at < obj_end) {
+                conf_cur = obj;
+                if (conf_find("unavailableOptional"))
+                    nwant_unavailable = conf_string_array(want_unavailable, 16);
+            }
+        }
         const char *off_at = strstr(obj, "\"offending\"");
         if (off_at && off_at < obj_end) {
             conf_cur = obj;
@@ -229,11 +246,23 @@ static void run_conformance(void) {
         }
         char got_reason[64] = "";
         const char *got_offending = NULL;
-        int got_ok = nova_negotiate_handshake(
+        const char *opt_ptrs[8];
+        for (int i = 0; i < nopt && i < 8; i++) opt_ptrs[i] = optional[i];
+        nova_unavailable_capability got_unavailable[8];
+        size_t got_unavailable_count = 999;
+        int got_ok = nova_negotiate_handshake_ex(
             min_kind == 2 ? NULL : min_version, req_ptrs, (size_t)nreq,
-            got_reason, sizeof(got_reason), &got_offending);
+            opt_ptrs, (size_t)nopt,
+            got_reason, sizeof(got_reason), &got_offending,
+            got_unavailable, 8, &got_unavailable_count);
         CHECK(got_ok == want_ok);
         CHECK(strcmp(got_reason, want_reason) == 0);
+        CHECK((int)got_unavailable_count * 2 == nwant_unavailable);
+        for (int i = 0; i < nwant_unavailable / 2 && i < 8; i++) {
+            CHECK(got_unavailable[i].capability &&
+                  strcmp(got_unavailable[i].capability, want_unavailable[2 * i]) == 0);
+            CHECK(strcmp(got_unavailable[i].reason, want_unavailable[2 * i + 1]) == 0);
+        }
         if (want_offending[0])
             CHECK(got_offending && strcmp(got_offending, want_offending) == 0);
         if (want_ok) {
@@ -257,6 +286,32 @@ static void run_conformance(void) {
     CHECK(strcmp(reason, "too_many_required_capabilities") == 0);
     CHECK(nova_negotiate_handshake("bogus", NULL, 0, reason, sizeof(reason), NULL) == 0);
     CHECK(strcmp(reason, "invalid_version_request") == 0);
+    /* Optional audio/clipboard (v0.3.3): ok, never granted, honest
+     * reasons; truncation of the unavailable buffer is counted, never
+     * silent; required+optional combined >64 fails closed. */
+    {
+        const char *req[] = {"media.video"};
+        const char *opt[] = {"media.audio", "media.clipboard", "core.cache"};
+        nova_unavailable_capability un[1];
+        size_t un_count = 0;
+        CHECK(nova_negotiate_handshake_ex(NULL, req, 1, opt, 3, reason,
+                                          sizeof(reason), NULL, un, 1,
+                                          &un_count) == 1);
+        CHECK(strcmp(reason, "ok") == 0);
+        CHECK(un_count == 2);
+        CHECK(strcmp(un[0].capability, "media.audio") == 0);
+        CHECK(strcmp(un[0].reason, "capability_not_implemented") == 0);
+        const char *many_opt[64];
+        for (int i = 0; i < 64; i++) many_opt[i] = "core.cache";
+        CHECK(nova_negotiate_handshake_ex(NULL, req, 1, many_opt, 64, reason,
+                                          sizeof(reason), NULL, NULL, 0,
+                                          NULL) == 0);
+        CHECK(strcmp(reason, "too_many_required_capabilities") == 0);
+        CHECK(nova_negotiate_handshake_ex(NULL, req, 1, NULL, 1, reason,
+                                          sizeof(reason), NULL, NULL, 0,
+                                          NULL) == 0);
+        CHECK(strcmp(reason, "unknown_optional_capability") == 0);
+    }
 
     /* Geometry vectors. */
     if (!conf_section("geometry")) return;
@@ -449,7 +504,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.2") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.3") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */

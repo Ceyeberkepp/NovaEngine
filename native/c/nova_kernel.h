@@ -136,13 +136,23 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
  * error by the caller, never as clean. */
 int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
-/* ---- Handshake / capability negotiation (v0.3.2) ----
+/* ---- Handshake / capability negotiation (v0.3.3; handshake v0.3.2,
+ * optional capabilities v0.3.3) ----
  * Mirror of src/handshake.ts (identical TS/Go/Rust/C semantics, pinned
  * by conformance/vectors.json). A host negotiates before trusting a
  * pinned engine copy; every failure is fail-closed. Audio/clipboard are
  * known-but-not-implemented: requiring them refuses with
  * "capability_not_implemented", never a silent grant. */
 #define NOVA_MAX_REQUIRED_CAPABILITIES 64
+#define NOVA_MAX_OPTIONAL_CAPABILITIES 64
+/* One optional capability that was not granted (v0.3.3). capability
+ * points at the caller's string (NULL for a NULL entry); reason is a
+ * static string: "capability_not_implemented" or
+ * "unknown_optional_capability". */
+typedef struct {
+    const char *capability;
+    const char *reason;
+} nova_unavailable_capability;
 size_t nova_capability_count(void);
 const char *nova_capability_name(size_t index); /* NULL out of range */
 size_t nova_not_implemented_capability_count(void);
@@ -157,6 +167,27 @@ int nova_negotiate_handshake(const char *min_version,
                              size_t required_count,
                              char *reason_out, size_t reason_out_cap,
                              const char **offending_out);
+/* Extended handshake (v0.3.3): optional capabilities are granted when
+ * implemented; not-implemented (media.audio / media.clipboard / ...)
+ * and unknown names are reported in unavailable_out (caller buffer,
+ * may be NULL when unavailable_cap is 0) in first-request order,
+ * de-duplicated, never granted, and do not fail the handshake.
+ * *unavailable_count_out (may be NULL) receives the TOTAL unavailable
+ * count even when it exceeds unavailable_cap (only the first
+ * unavailable_cap entries are written), so truncation is never silent.
+ * On refusal the count is 0. Required + optional combined > 64 fails
+ * "too_many_required_capabilities"; a NULL optional array with a
+ * non-zero count fails "unknown_optional_capability". */
+int nova_negotiate_handshake_ex(const char *min_version,
+                                const char *const *required,
+                                size_t required_count,
+                                const char *const *optional,
+                                size_t optional_count,
+                                char *reason_out, size_t reason_out_cap,
+                                const char **offending_out,
+                                nova_unavailable_capability *unavailable_out,
+                                size_t unavailable_cap,
+                                size_t *unavailable_count_out);
 
 const char *nova_kernel_version(void);
 

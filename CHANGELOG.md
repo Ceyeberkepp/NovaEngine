@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.3.3 — 2026-12-29
+Optional capabilities in the handshake — the re-pin slice. Additive,
+API-stable: no v0.3.2 interface changed (C gains
+`nova_negotiate_handshake_ex`; the v0.3.2 function is unchanged).
+Nexus Workspace/NovaNexus remains excluded/untouched. Apps are still
+not re-pinned — NexusRMM media swap remains FIRST
+(`docs/RMM-MEDIA-SWAP.md`), now against 0.3.3.
+
+- Handshake `optionalCapabilities` (TS/Go/Rust/C): implemented names
+  are granted (merged into the negotiated set, canonical order);
+  known-but-not-implemented (`media.audio`, `media.clipboard`,
+  `media.hardware_encode`, feed/YARA/signature-DB seams) and unknown
+  names are reported in `unavailableOptionalCapabilities` with
+  `capability_not_implemented` / `unknown_optional_capability`,
+  first-request order, de-duplicated — never granted, never failing
+  the handshake. Required capabilities keep failing closed exactly as
+  v0.3.2. Required+optional combined bound 64
+  (`too_many_required_capabilities`); a malformed optional list fails
+  `unknown_optional_capability`. On failure the unavailable list is
+  empty. C: caller buffer + total count, truncation counted, never
+  silent.
+- Why: a host re-pinning can require `media.video` and ask optionally
+  for audio/clipboard, surfacing "unavailable" verbatim in its
+  console/hello — the honest state — instead of either refusing to
+  start or claiming channels that do not exist. Audio/clipboard
+  request validation and `audio_not_implemented` /
+  `clipboard_not_implemented` are unchanged.
+- Conformance: optional-capability vectors added (incl. the
+  RMM-shaped video-required + audio/clipboard-optional case);
+  `unavailableOptional` is a flat capability/reason pair list so the
+  C fixture reader asserts it identically. Fixture version stays 1.
+- Docs: pin manifest / RMM swap / integration updated to 0.3.3 with
+  regenerated source checksums.
+- Tests: TS 57, Go vet+test, Rust 28 unit + 5 conformance, C kernel
+  (incl. conformance) — all passing. Honest limits unchanged: capture
+  UNVERIFIED on a real machine, audio/clipboard/hardware-encode not
+  implemented, feeds/YARA/signature DBs host-loaded seams, native not
+  bound into Node hosts, not full production. No tag/release object
+  yet (connector has no tag tool; Go submodule needs a
+  `native/go/v0.3.3` subdirectory tag for a semver require) — pin by
+  exact version + merge commit.
+
 ## 0.3.2 — 2026-12-29
 Handshake/conformance + pin manifest. Additive, API-stable — no v0.3.1
 interface changed; Nexus Workspace/NovaNexus remains excluded/untouched
