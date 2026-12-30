@@ -1,6 +1,7 @@
 package nova
 
-// Nova Engine machine-readable app re-pin manifest validator (v0.3.4) —
+// Nova Engine machine-readable app re-pin manifest validator (v0.3.4;
+// vendored-source verification v0.3.5) —
 // Go mirror of src/pin-manifest.ts. NexusRMM media swap is the first
 // re-pin and it is Go, so the first consumer can validate
 // pin-manifest.json natively. Semantics identical to the TS validator;
@@ -9,7 +10,10 @@ package nova
 // parser in either). Proprietary; see ../../LICENSE. Not for Nexus
 // Workspace/NovaNexus.
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // PinManifestSchemaVersion is the only manifest schema this engine reads.
 const PinManifestSchemaVersion = 1
@@ -18,6 +22,9 @@ const PinManifestSchemaVersion = 1
 // fail-closed, same bounds as the TS validator.
 const MaxPinManifestApps = 32
 const MaxPinManifestCapabilities = 64
+
+// MaxVendoredSourcePaths bounds hashed vendored entries presented at once.
+const MaxVendoredSourcePaths = 64
 
 // PinManifestExcluded must never appear as consumers: own engine.
 var PinManifestExcluded = []string{"Nexus Workspace", "NovaNexus"}
@@ -138,7 +145,8 @@ func pinManifestBounded(v string) bool { return len(v) > 0 && len(v) <= 128 }
 // ValidatePinManifest validates a parsed pin-manifest.json against this
 // engine build. Pure and fail-closed, identical reasons to the TS
 // validator. It verifies shape and honesty; verifying checksum VALUES
-// against a vendored tree is the host's step (hash the files, compare).
+// against a vendored tree is VerifyVendoredSources below (the host
+// hashes its copied files, the engine compares).
 func ValidatePinManifest(m PinManifest) PinManifestResult {
 	fail := func(reason, offending string) PinManifestResult {
 		return PinManifestResult{OK: false, Reason: reason, Offending: offending}
@@ -265,4 +273,88 @@ func ValidatePinManifest(m PinManifest) PinManifestResult {
 		}
 	}
 	return PinManifestResult{OK: true, Reason: "ok"}
+}
+
+// VendoredSourcesResult reports VerifyVendoredSources; Verified counts
+// files proven to match the manifest before any refusal.
+type VendoredSourcesResult struct {
+	OK        bool   `json:"ok"`
+	Reason    string `json:"reason"`
+	Offending string `json:"offending,omitempty"`
+	Verified  int    `json:"verified"`
+}
+
+// VerifyVendoredSources verifies a host's vendored copy against the
+// manifest checksums (v0.3.5 — the step docs/RMM-MEDIA-SWAP.md left
+// manual). The host hashes the files it copied (SHA-256 hex, keyed by
+// the manifest's repo-relative paths); this compares, fail-closed.
+// paths nil verifies every checksum path; an explicit subset verifies
+// exactly that subset — NexusRMM media vendors only the six
+// native/go/*.go non-test files, so it passes those six. An empty,
+// duplicated, or unknown subset is refused, as is any actual entry
+// outside the requested set (an unrequested extra is never silently
+// trusted). Checks run in canonical PinManifestChecksumPaths order, so
+// the refusal and Verified count are deterministic; semantics mirror
+// TS verifyVendoredSources, conformance vendoredSources cases are
+// asserted identically in both suites.
+func VerifyVendoredSources(m PinManifest, actual map[string]string, paths []string) VendoredSourcesResult {
+	fail := func(reason, offending string, verified int) VendoredSourcesResult {
+		return VendoredSourcesResult{OK: false, Reason: reason, Offending: offending, Verified: verified}
+	}
+	if r := ValidatePinManifest(m); !r.OK {
+		return fail(r.Reason, r.Offending, 0)
+	}
+	requested := PinManifestChecksumPaths
+	if paths != nil {
+		if len(paths) == 0 || len(paths) > len(PinManifestChecksumPaths) {
+			return fail("invalid_vendored_sources", "", 0)
+		}
+		seen := map[string]bool{}
+		for _, path := range paths {
+			if !pinManifestBounded(path) {
+				return fail("invalid_vendored_sources", "", 0)
+			}
+			if seen[path] {
+				return fail("duplicate_checksum_path", path, 0)
+			}
+			seen[path] = true
+			if !pinManifestContains(PinManifestChecksumPaths, path) {
+				return fail("unknown_checksum_path", path, 0)
+			}
+		}
+		requested = nil
+		for _, path := range PinManifestChecksumPaths {
+			if seen[path] {
+				requested = append(requested, path)
+			}
+		}
+	}
+	if actual == nil || len(actual) > MaxVendoredSourcePaths {
+		return fail("invalid_vendored_sources", "", 0)
+	}
+	actualPaths := make([]string, 0, len(actual))
+	for path := range actual {
+		actualPaths = append(actualPaths, path)
+	}
+	sort.Strings(actualPaths)
+	for _, path := range actualPaths {
+		if !pinManifestContains(requested, path) {
+			return fail("unknown_checksum_path", path, 0)
+		}
+	}
+	verified := 0
+	for _, path := range requested {
+		value, ok := actual[path]
+		if !ok {
+			return fail("missing_checksum", path, verified)
+		}
+		if !pinManifestIsHex(value, 64) {
+			return fail("invalid_checksum", path, verified)
+		}
+		if value != m.SourceChecksums[path] {
+			return fail("checksum_mismatch", path, verified)
+		}
+		verified++
+	}
+	return VendoredSourcesResult{OK: true, Reason: "ok", Verified: verified}
 }

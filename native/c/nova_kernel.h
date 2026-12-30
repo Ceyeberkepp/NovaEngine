@@ -136,7 +136,7 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
  * error by the caller, never as clean. */
 int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
-/* ---- Handshake / capability negotiation (v0.3.4; handshake v0.3.2,
+/* ---- Handshake / capability negotiation (v0.3.5; handshake v0.3.2,
  * optional capabilities v0.3.3) ----
  * Mirror of src/handshake.ts (identical TS/Go/Rust/C semantics, pinned
  * by conformance/vectors.json). A host negotiates before trusting a

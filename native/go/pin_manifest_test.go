@@ -1,9 +1,10 @@
 package nova
 
-// v0.3.4 pin manifest (Go mirror): shipped ../../pin-manifest.json
-// validates, conformance mutation cases refuse with the same reasons
-// as the TS validator. Checksum VALUES against the tree are asserted
-// in the TS suite; here the shape/honesty contract is asserted.
+// v0.3.4 pin manifest + v0.3.5 vendored-source verification (Go
+// mirror): shipped ../../pin-manifest.json validates, conformance
+// mutation cases refuse with the same reasons as the TS validator.
+// Checksum VALUES against the tree are asserted in the TS suite;
+// here the shape/honesty contract is asserted.
 import (
 	"encoding/json"
 	"os"
@@ -41,14 +42,14 @@ func TestPinManifestShippedValidates(t *testing.T) {
 	if r := ValidatePinManifest(m); !r.OK || r.Reason != "ok" {
 		t.Fatalf("shipped manifest: %+v", r)
 	}
-	if Version != "0.3.4" || m.EngineVersion != "0.3.4" {
+	if Version != "0.3.5" || m.EngineVersion != "0.3.5" {
 		t.Fatalf("version %s manifest %s", Version, m.EngineVersion)
 	}
 	if m.Apps[0].Consumer != "nexusrmm-media" || m.Apps[0].Language != "go" {
 		t.Fatalf("first re-pin must be NexusRMM media (Go): %+v", m.Apps[0])
 	}
 	for _, app := range m.Apps {
-		if app.Pin != "0.3.4" || app.HandshakeMinVersion != "0.3.4" {
+		if app.Pin != "0.3.5" || app.HandshakeMinVersion != "0.3.5" {
 			t.Fatalf("%s pin %s handshake %s", app.Consumer, app.Pin, app.HandshakeMinVersion)
 		}
 		if app.Status != "not-repinned" && app.Status != "not-bound" {
@@ -127,5 +128,83 @@ func TestPinManifestConformanceCases(t *testing.T) {
 		if r.OK != c.OK || r.Reason != c.Reason {
 			t.Fatalf("%s: got %+v want ok=%v reason=%s", c.Case, r, c.OK, c.Reason)
 		}
+	}
+}
+
+func TestVendoredSourcesConformanceCases(t *testing.T) {
+	raw, err := os.ReadFile("../../conformance/vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		VendoredSources []struct {
+			Case     string `json:"case"`
+			OK       bool   `json:"ok"`
+			Reason   string `json:"reason"`
+			Verified int    `json:"verified"`
+		} `json:"vendoredSources"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.VendoredSources) == 0 {
+		t.Fatal("no vendoredSources conformance cases")
+	}
+	shipped := loadPinManifest(t)
+	goSubset := []string{
+		"native/go/handshake.go", "native/go/media.go", "native/go/nova.go",
+		"native/go/pin_manifest.go", "native/go/redact.go",
+		"native/go/security_engine.go",
+	}
+	zeros := "0000000000000000000000000000000000000000000000000000000000000000"
+	for _, c := range v.VendoredSources {
+		m := clonePinManifest(t, shipped)
+		actual := map[string]string{}
+		for k, val := range shipped.SourceChecksums {
+			actual[k] = val
+		}
+		var paths []string
+		switch c.Case {
+		case "valid_all":
+		case "valid_go_subset":
+			paths = goSubset
+			keep := map[string]bool{}
+			for _, p := range paths {
+				keep[p] = true
+			}
+			for k := range actual {
+				if !keep[k] {
+					delete(actual, k)
+				}
+			}
+		case "checksum_mismatch":
+			actual["LICENSE"] = zeros
+		case "missing_vendored":
+			delete(actual, "LICENSE")
+		case "invalid_actual_checksum":
+			actual["LICENSE"] = "not-a-hash"
+		case "unknown_actual":
+			actual["src/evil.ts"] = zeros
+		case "extra_known_unrequested":
+			paths = goSubset
+		case "unknown_requested":
+			paths = []string{"src/evil.ts"}
+		case "duplicate_requested":
+			paths = []string{"LICENSE", "LICENSE"}
+		case "empty_requested":
+			paths = []string{}
+		case "invalid_manifest_range_pin":
+			m.Apps[0].Pin = "^" + Version
+		default:
+			t.Fatalf("unknown case %s", c.Case)
+		}
+		r := VerifyVendoredSources(m, actual, paths)
+		if r.OK != c.OK || r.Reason != c.Reason || r.Verified != c.Verified {
+			t.Fatalf("%s: got %+v want ok=%v reason=%s verified=%d",
+				c.Case, r, c.OK, c.Reason, c.Verified)
+		}
+	}
+	if r := VerifyVendoredSources(shipped, nil, nil); r.OK {
+		t.Fatalf("nil actual must refuse: %+v", r)
 	}
 }

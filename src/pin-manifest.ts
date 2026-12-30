@@ -1,4 +1,5 @@
-// Nova Engine machine-readable app re-pin manifest (v0.3.4).
+// Nova Engine machine-readable app re-pin manifest (v0.3.4;
+// vendored-source verification v0.3.5).
 //
 // Why: docs/PIN-MANIFEST.md states the re-pin contract in prose; hosts
 // and workers kept having to re-read it by eye. pin-manifest.json at the
@@ -26,6 +27,8 @@ import {
 export const PIN_MANIFEST_SCHEMA_VERSION = 1;
 export const MAX_PIN_MANIFEST_APPS = 32;
 export const MAX_PIN_MANIFEST_CAPABILITIES = 64;
+/** Bound on hashed vendored entries a host may present at once. */
+export const MAX_VENDORED_SOURCE_PATHS = 64;
 
 /** Consumers that must never appear: own engine, permanently excluded. */
 export const PIN_MANIFEST_EXCLUDED = ["Nexus Workspace", "NovaNexus"] as const;
@@ -129,7 +132,10 @@ export type PinManifestReason =
   | "invalid_status"
   | "missing_checksum"
   | "unknown_checksum_path"
-  | "invalid_checksum";
+  | "invalid_checksum"
+  | "invalid_vendored_sources"
+  | "duplicate_checksum_path"
+  | "checksum_mismatch";
 
 export interface PinManifestResult {
   ok: boolean;
@@ -159,8 +165,9 @@ function normalizeName(v: string): string {
  *  excluded, duplicated, capability-dishonest, or checksum-incomplete
  *  is refused with a named reason. It verifies the manifest's shape
  *  and honesty; verifying that checksum VALUES match a vendored tree
- *  is the host's step (hash the files, compare) — the shipped
- *  manifest's values are asserted against this tree in the test suite. */
+ *  is verifyVendoredSources below (the host hashes its copied files,
+ *  the engine compares) — the shipped manifest's values are asserted
+ *  against this tree in the test suite. */
 export function validatePinManifest(input: unknown): PinManifestResult {
   const fail = (reason: PinManifestReason, offending: string | null = null): PinManifestResult =>
     ({ ok: false, reason, offending });
@@ -258,4 +265,74 @@ export function validatePinManifest(input: unknown): PinManifestResult {
   }
 
   return { ok: true, reason: "ok", offending: null };
+}
+
+export interface VendoredSourcesResult extends PinManifestResult {
+  /** Files proven to match the manifest before any refusal. */
+  verified: number;
+}
+
+/** Verify a host's vendored copy against the manifest checksums
+ *  (v0.3.5 — the step docs/RMM-MEDIA-SWAP.md left manual). The host
+ *  hashes the files it copied (SHA-256 hex, keyed by the manifest's
+ *  repo-relative paths); this compares, fail-closed. `paths` omitted
+ *  verifies every checksum path; an explicit subset verifies exactly
+ *  that subset — NexusRMM media vendors only the six native/go/*.go
+ *  non-test files, so it passes those six. An empty, duplicated, or
+ *  unknown subset is refused, as is any actual entry outside the
+ *  requested set (an unrequested extra is never silently trusted).
+ *  Checks run in canonical PIN_MANIFEST_CHECKSUM_PATHS order, so the
+ *  refusal and `verified` count are deterministic; semantics mirror
+ *  Go VerifyVendoredSources, conformance `vendoredSources` cases are
+ *  asserted identically in both suites. Rust/C do not parse the
+ *  manifest (host re-pin tooling) — no parity claimed there. */
+export function verifyVendoredSources(
+  manifest: unknown,
+  actual: unknown,
+  paths?: unknown,
+): VendoredSourcesResult {
+  const fail = (reason: PinManifestReason, offending: string | null = null,
+    verified = 0): VendoredSourcesResult =>
+    ({ ok: false, reason, offending, verified });
+
+  const manifestResult = validatePinManifest(manifest);
+  if (!manifestResult.ok)
+    return fail(manifestResult.reason, manifestResult.offending);
+  const expected = (manifest as PinManifest).sourceChecksums;
+  const known = new Set<string>(PIN_MANIFEST_CHECKSUM_PATHS);
+
+  let requested: readonly string[] = PIN_MANIFEST_CHECKSUM_PATHS;
+  if (paths !== undefined) {
+    if (!Array.isArray(paths) || paths.length === 0
+        || paths.length > PIN_MANIFEST_CHECKSUM_PATHS.length)
+      return fail("invalid_vendored_sources");
+    const seen = new Set<string>();
+    for (const path of paths) {
+      if (!isBoundedString(path)) return fail("invalid_vendored_sources");
+      if (seen.has(path)) return fail("duplicate_checksum_path", path);
+      seen.add(path);
+      if (!known.has(path)) return fail("unknown_checksum_path", path);
+    }
+    requested = PIN_MANIFEST_CHECKSUM_PATHS.filter((p) => seen.has(p));
+  }
+  const requestedSet = new Set(requested);
+
+  if (!isRecord(actual)) return fail("invalid_vendored_sources");
+  const actualPaths = Object.keys(actual);
+  if (actualPaths.length > MAX_VENDORED_SOURCE_PATHS)
+    return fail("invalid_vendored_sources");
+  for (const path of actualPaths.sort())
+    if (!requestedSet.has(path)) return fail("unknown_checksum_path", path);
+
+  let verified = 0;
+  for (const path of requested) {
+    const value = actual[path];
+    if (value === undefined) return fail("missing_checksum", path, verified);
+    if (typeof value !== "string" || !SHA256_HEX.test(value))
+      return fail("invalid_checksum", path, verified);
+    if (value !== expected[path])
+      return fail("checksum_mismatch", path, verified);
+    verified++;
+  }
+  return { ok: true, reason: "ok", offending: null, verified };
 }
