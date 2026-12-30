@@ -76,7 +76,7 @@
     "security.watermark",
     "security.redaction"
   ],
-  "engineVersion": "0.3.4",
+  "engineVersion": "0.3.5",
   "fixture": "nova-engine-conformance",
   "fixtureVersion": 1,
   "geometry": [
@@ -125,7 +125,7 @@
   ],
   "handshake": [
     {
-      "minVersion": "0.3.4",
+      "minVersion": "0.3.5",
       "negotiated": [
         "core.pipeline",
         "media.video"
@@ -164,7 +164,7 @@
       "required": []
     },
     {
-      "minVersion": "0.3.5",
+      "minVersion": "0.3.6",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
@@ -241,7 +241,7 @@
       ]
     },
     {
-      "minVersion": "0.3.4",
+      "minVersion": "0.3.5",
       "negotiated": [
         "core.cache",
         "media.video"
@@ -268,7 +268,7 @@
       ]
     },
     {
-      "minVersion": "0.3.4",
+      "minVersion": "0.3.5",
       "negotiated": [],
       "ok": true,
       "optional": [
@@ -285,7 +285,7 @@
       ]
     },
     {
-      "minVersion": "0.3.4",
+      "minVersion": "0.3.5",
       "negotiated": [],
       "offending": "media.audio",
       "ok": false,
@@ -417,7 +417,7 @@
     "security.yara",
     "security.signature_databases"
   ],
-  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; v0.3.4 pinManifest cases are asserted in TS/Go only \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
+  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; v0.3.4 pinManifest and v0.3.5 vendoredSources cases are asserted in TS/Go only \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
   "pinManifest": [
     {
       "case": "valid",
@@ -519,5 +519,73 @@
     "pattern": "EVIL-PATTERN",
     "patternHaystack": "hello EVIL-PATTERN world",
     "patternOffset": 6
-  }
+  },
+  "vendoredSources": [
+    {
+      "case": "valid_all",
+      "ok": true,
+      "reason": "ok",
+      "verified": 38
+    },
+    {
+      "case": "valid_go_subset",
+      "ok": true,
+      "reason": "ok",
+      "verified": 6
+    },
+    {
+      "case": "checksum_mismatch",
+      "ok": false,
+      "reason": "checksum_mismatch",
+      "verified": 0
+    },
+    {
+      "case": "missing_vendored",
+      "ok": false,
+      "reason": "missing_checksum",
+      "verified": 0
+    },
+    {
+      "case": "invalid_actual_checksum",
+      "ok": false,
+      "reason": "invalid_checksum",
+      "verified": 0
+    },
+    {
+      "case": "unknown_actual",
+      "ok": false,
+      "reason": "unknown_checksum_path",
+      "verified": 0
+    },
+    {
+      "case": "extra_known_unrequested",
+      "ok": false,
+      "reason": "unknown_checksum_path",
+      "verified": 0
+    },
+    {
+      "case": "unknown_requested",
+      "ok": false,
+      "reason": "unknown_checksum_path",
+      "verified": 0
+    },
+    {
+      "case": "duplicate_requested",
+      "ok": false,
+      "reason": "duplicate_checksum_path",
+      "verified": 0
+    },
+    {
+      "case": "empty_requested",
+      "ok": false,
+      "reason": "invalid_vendored_sources",
+      "verified": 0
+    },
+    {
+      "case": "invalid_manifest_range_pin",
+      "ok": false,
+      "reason": "non_exact_pin",
+      "verified": 0
+    }
+  ]
 }

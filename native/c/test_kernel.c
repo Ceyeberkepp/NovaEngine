@@ -31,7 +31,7 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.4) ----
+/* ---- Cross-language conformance (v0.3.5) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
  * C kernel has no SHA-256 / RTCStats loss step, so auditChain and
@@ -504,7 +504,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.4") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.5") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */

@@ -57,19 +57,22 @@ export const proxyConfig = {
 - ⚠️ Licensing decision in ARCHITECTURE.md must land before a public
   GPL-tier build bundles the engine.
 
-## Pinning v0.3.4
+## Pinning v0.3.5
 
 Full manifest, handshake contract, re-pin order and source checksums:
 `docs/PIN-MANIFEST.md`; machine-readable form `pin-manifest.json` at the
 repo root, validated fail-closed by `validatePinManifest` (TS) /
 `ValidatePinManifest` (Go) — a range pin, `media.audio`/`media.clipboard`
-required, an excluded app, or a missing/invalid checksum is refused.
-Apps are still **not re-pinned** to 0.3.4; NexusRMM media swap is first. Summary:
+required, an excluded app, or a missing/invalid checksum is refused;
+`verifyVendoredSources` / `VerifyVendoredSources` (v0.3.5) then prove
+the vendored files match `sourceChecksums` (subset allowed, extras
+refused) before the pin is trusted.
+Apps are still **not re-pinned** to 0.3.5; NexusRMM media swap is first. Summary:
 
-- TypeScript: `"@cyverax/nova-engine": "0.3.4"` exact, via the one adapter.
+- TypeScript: `"@cyverax/nova-engine": "0.3.5"` exact, via the one adapter.
 - Go (`github.com/Ceyeberkepp/NovaEngine/native/go`): vendored copy at the
-  v0.3.4 merge commit, or a module require — which needs the subdirectory
-  tag `native/go/v0.3.4` for semver (a plain repo tag does not version the
+  v0.3.5 merge commit, or a module require — which needs the subdirectory
+  tag `native/go/v0.3.5` for semver (a plain repo tag does not version the
   submodule); until it exists use the commit pseudo-version and verify
   `go mod download`. NexusRMM media mapping: `docs/RMM-MEDIA-SWAP.md`.
 - Rust: crate by git rev / path at the same commit. C: vendor
@@ -77,7 +80,7 @@ Apps are still **not re-pinned** to 0.3.4; NexusRMM media swap is first. Summary
 - No tag/release object exists yet (connector has no tag tool) — pin by
   exact version string + commit, not by release asset.
 - The adapter negotiates the handshake at startup with
-  `minVersion: "0.3.4"` and the capabilities it actually requires, logs
+  `minVersion: "0.3.5"` and the capabilities it actually requires, logs
   the engine hello verbatim, and refuses to start on any non-`ok` reason.
   Requiring `media.audio`/`media.clipboard` fails
   `capability_not_implemented` — they are seams, not features. Asking
@@ -88,7 +91,7 @@ Apps are still **not re-pinned** to 0.3.4; NexusRMM media swap is first. Summary
 ## Verification bar for an integration PR
 
 1. Host test suite green, plus adapter tests for each primitive adopted,
-   including a handshake test (ok at 0.3.4, refusal on a stale/wrong pin).
+   including a handshake test (ok at 0.3.5, refusal on a stale/wrong pin).
 2. Before/after benchmark on the same host for the hot path replaced
    (throughput/latency), recorded in the PR — honest numbers, no cherry-pick.
 3. Health endpoint shows engine metrics (pipeline depth, cache hit rate,

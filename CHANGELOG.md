@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.3.5 — 2026-12-30
+Vendored-source checksum verification — the re-pin step that was still
+manual. Additive, API-stable: no v0.3.4 interface changed. Nexus
+Workspace/NovaNexus remains excluded/untouched. Apps are still
+**not re-pinned** — NexusRMM media swap remains FIRST
+(`docs/RMM-MEDIA-SWAP.md`), now against 0.3.5.
+
+- `verifyVendoredSources` (TS `src/pin-manifest.ts`, exported) +
+  `VerifyVendoredSources` (Go `native/go/pin_manifest.go`, for the
+  Go-first RMM swap): the host hashes the files it vendored (SHA-256
+  hex keyed by repo-relative path); the engine validates the pin
+  manifest fail-closed first (refusal reason propagated), then
+  compares against `sourceChecksums`. Omitted paths = all 38 checksum
+  files; an explicit subset verifies exactly that subset (NexusRMM
+  media vendors only the six `native/go/*.go` non-test files, so it
+  passes those six and must read `verified: 6`). Empty/oversized
+  subset or presented set refused (`invalid_vendored_sources`, bound
+  64 presented entries), duplicate subset path refused
+  (`duplicate_checksum_path`), unknown requested or unrequested-extra
+  actual entry refused (`unknown_checksum_path` — an extra is never
+  silently trusted), then canonical-path-order `missing_checksum` /
+  `invalid_checksum` / `checksum_mismatch`, with `verified` counting
+  files proven before any refusal. Rust/C do not parse the manifest
+  (host re-pin tooling) — no parity claimed there.
+- Conformance: `vendoredSources` cases (11) asserted identically by
+  the TS and Go suites, incl. the RMM-shaped six-file Go subset;
+  fixture version stays 1. The `engine_too_old` handshake vector's
+  minimum moved 0.3.5 → 0.3.6 so it stays newer than the engine.
+- Also fixed: PIN-MANIFEST optional-capabilities heading typo
+  (`v0.3.4@@` → v0.3.3, the release that added them).
+- Tests: TS 63, Go vet+test, Rust 28 unit + 5 conformance, C kernel
+  (incl. conformance) — all passing.
+- Honest limits unchanged: capture UNVERIFIED on a real machine,
+  audio/clipboard/hardware-encode not implemented, feeds/YARA/
+  signature DBs host-loaded seams, native not bound into Node hosts,
+  apps not re-pinned, not full production. No tag/release object yet
+  (connector has no tag tool; Go submodule needs a `native/go/v0.3.5`
+  subdirectory tag for a semver require) — pin by exact version +
+  merge commit.
+
 ## 0.3.4 — 2026-12-29
 Machine-readable app re-pin manifest — the re-pin contract as data.
 Additive, API-stable: no v0.3.3 interface changed. Nexus
