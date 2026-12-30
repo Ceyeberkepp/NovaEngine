@@ -31,7 +31,7 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.6) ----
+/* ---- Cross-language conformance (v0.3.7) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
  * C kernel has no SHA-256 / RTCStats loss step, so auditChain and
@@ -313,6 +313,34 @@ static void run_conformance(void) {
         CHECK(strcmp(reason, "unknown_optional_capability") == 0);
     }
 
+    /* Exact-pin vectors (v0.3.7), one object at a time. A null
+     * expected maps to NULL, which must refuse invalid_pin_request. */
+    if (!conf_section("exactPin")) return;
+    section_end = conf_section_end();
+    obj = strchr(conf_cur, '{');
+    int exact_pin_cases = 0;
+    while (obj && obj < section_end) {
+        const char *obj_end = conf_obj_end(obj);
+        char expected[64], want_reason[64];
+        conf_cur = obj;
+        int expected_kind = conf_string("expected", expected, sizeof(expected));
+        conf_cur = obj;
+        int want_ok = conf_bool("ok");
+        conf_cur = obj;
+        conf_string("reason", want_reason, sizeof(want_reason));
+        char got_reason[64] = "";
+        int got_ok = nova_verify_exact_pin(
+            expected_kind == 2 ? NULL : expected, got_reason, sizeof(got_reason));
+        CHECK(got_ok == want_ok);
+        CHECK(strcmp(got_reason, want_reason) == 0);
+        exact_pin_cases++;
+        obj = strchr(obj_end, '{');
+    }
+    CHECK(exact_pin_cases >= 10);
+    /* NULL reason buffer is allowed on both paths. */
+    CHECK(nova_verify_exact_pin(nova_kernel_version(), NULL, 0) == 1);
+    CHECK(nova_verify_exact_pin(NULL, NULL, 0) == 0);
+
     /* Geometry vectors. */
     if (!conf_section("geometry")) return;
     section_end = conf_section_end();
@@ -504,7 +532,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.6") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.7") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */

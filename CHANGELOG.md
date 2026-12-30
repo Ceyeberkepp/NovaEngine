@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3.7 — 2026-12-30
+Exact-pin verification — the runtime proof the loaded copy is the
+pinned version, in all four languages. Additive, API-stable. Nexus
+Workspace/NovaNexus remains excluded/untouched. Apps are still
+**not re-pinned** — NexusRMM media swap remains FIRST
+(`docs/RMM-MEDIA-SWAP.md`), now against 0.3.7.
+
+- `verifyExactPin` (TS `src/handshake.ts`, exported) /
+  `VerifyExactPin` (Go `native/go/handshake.go`) /
+  `verify_exact_pin` (Rust `native/rust/src/handshake.rs`) /
+  `nova_verify_exact_pin` (C `native/c/nova_kernel.{c,h}`): the
+  handshake proves "at least the minimum", but hosts pin exact
+  versions, so a newer-but-unpinned copy now refuses at startup just
+  like a stale one. Canonical version that is not this engine →
+  `pin_mismatch`; range (`^0.3.7`), `v` prefix, partial version,
+  whitespace, non-canonical form (`00.3.7`), empty/null →
+  `invalid_pin_request`; exact canonical pin → `ok`. Result always
+  carries the loaded `engineVersion` and the presented pin.
+- Conformance: `exactPin` cases (12) asserted identically by the TS,
+  Go, Rust and C suites — the first re-pin-tooling check with full
+  four-language parity (Rust/C still do not parse the manifest).
+  Fixture version stays 1. The `engine_too_old` handshake vector's
+  minimum moved 0.3.7 → 0.3.8 so it stays newer than the engine.
+- Tests: TS 65, Go vet+test (25), Rust 28 unit + 6 conformance, C
+  kernel (incl. conformance) — all passing.
+- Honest limits unchanged: capture UNVERIFIED on a real machine,
+  audio/clipboard/hardware-encode not implemented, feeds/YARA/
+  signature DBs host-loaded seams, native not bound into Node hosts,
+  apps not re-pinned, not full production. No tag/release object yet
+  (Go submodule needs a `native/go/v0.3.7` subdirectory tag for a
+  semver require) — pin by exact version + merge commit.
+
 ## 0.3.6 — 2026-12-30
 Host re-pin attestation report — the one structured proof a host
 attaches to its re-pin PR. Additive, API-stable. Nexus

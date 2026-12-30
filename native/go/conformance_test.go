@@ -78,6 +78,11 @@ type conformanceVectors struct {
 		Pattern           string `json:"pattern"`
 		PatternOffset     int    `json:"patternOffset"`
 	} `json:"scannerBounds"`
+	ExactPin []struct {
+		Expected *string `json:"expected"`
+		OK       bool    `json:"ok"`
+		Reason   string  `json:"reason"`
+	} `json:"exactPin"`
 	MediaSeams struct {
 		AudioValid             AudioChannelRequest  `json:"audioValid"`
 		AudioNoConsentValid    bool                 `json:"audioNoConsentValid"`
@@ -305,5 +310,22 @@ func TestConformanceMediaSeamsHonest(t *testing.T) {
 		caps.Clipboard || caps.ClipboardReason != v.MediaSeams.ClipboardReason ||
 		caps.HardwareEncode != v.MediaSeams.HardwareEncode {
 		t.Fatalf("capabilities dishonest: %+v", caps)
+	}
+}
+
+func TestConformanceExactPin(t *testing.T) {
+	v := loadVectors(t)
+	if len(v.ExactPin) < 10 {
+		t.Fatalf("exactPin cases = %d, want >= 10", len(v.ExactPin))
+	}
+	for _, c := range v.ExactPin {
+		expected := ""
+		if c.Expected != nil {
+			expected = *c.Expected
+		}
+		r := VerifyExactPin(expected)
+		if r.OK != c.OK || r.Reason != c.Reason || r.EngineVersion != v.EngineVersion || r.ExpectedVersion != expected {
+			t.Fatalf("exactPin %q = %+v, want ok=%v reason=%q", expected, r, c.OK, c.Reason)
+		}
 	}
 }

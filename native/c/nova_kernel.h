@@ -136,7 +136,7 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
  * error by the caller, never as clean. */
 int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
-/* ---- Handshake / capability negotiation (v0.3.6; handshake v0.3.2,
+/* ---- Handshake / capability negotiation (v0.3.7; handshake v0.3.2,
  * optional capabilities v0.3.3) ----
  * Mirror of src/handshake.ts (identical TS/Go/Rust/C semantics, pinned
  * by conformance/vectors.json). A host negotiates before trusting a
@@ -188,6 +188,18 @@ int nova_negotiate_handshake_ex(const char *min_version,
                                 nova_unavailable_capability *unavailable_out,
                                 size_t unavailable_cap,
                                 size_t *unavailable_count_out);
+
+/* Exact-pin verification (v0.3.7): 1 only when expected_version is the
+ * canonical "MAJOR.MINOR.PATCH" string of exactly this engine. The
+ * handshake proves "at least the minimum"; hosts pin exact versions,
+ * so a newer-but-unpinned copy refuses just like a stale one.
+ * reason_out (may be NULL) receives "ok", "invalid_pin_request"
+ * (NULL, range, "v" prefix, partial, whitespace, non-canonical
+ * "00.3.7") or "pin_mismatch" (canonical, but not this engine) --
+ * identical to TS verifyExactPin / Go VerifyExactPin / Rust
+ * verify_exact_pin, pinned by conformance exactPin cases. */
+int nova_verify_exact_pin(const char *expected_version,
+                          char *reason_out, size_t reason_out_cap);
 
 const char *nova_kernel_version(void);
 
