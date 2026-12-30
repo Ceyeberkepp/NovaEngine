@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.3.6 — 2026-12-30
+Host re-pin attestation report — the one structured proof a host
+attaches to its re-pin PR. Additive, API-stable. Nexus
+Workspace/NovaNexus remains excluded/untouched. Apps are still
+**not re-pinned** — NexusRMM media swap remains FIRST
+(`docs/RMM-MEDIA-SWAP.md`), now against 0.3.6.
+
+- `buildRepinReport` (TS `src/pin-manifest.ts`, exported) +
+  `BuildRepinReport` (Go `native/go/pin_manifest.go`): given the pin
+  manifest, a consumer id, the host's hashed vendored files (and
+  optional subset), and optionally the host pin commit, returns one
+  fail-closed report proving the exact 0.3.6 pin, handshake minimum,
+  required capabilities implemented, available vs unavailable optional
+  capabilities (media.audio/media.clipboard unavailable, never
+  granted), and vendored files checksum-verified. Status transition
+  to `re-pinned` is reported only with a valid 40-hex pin commit;
+  without one the report proves readiness and status stays. Unknown
+  consumer refused (`unknown_consumer`), excluded consumer refused
+  (`excluded_app_present`), invalid/mismatched pin commit refused
+  (`invalid_status`). Rust/C do not parse the manifest (host re-pin
+  tooling) — no parity claimed there.
+- Conformance: `repinReport` cases (6) asserted identically by the TS
+  and Go suites, incl. the RMM-shaped six-file Go subset with and
+  without a pin commit; fixture version stays 1. The `engine_too_old`
+  handshake vector's minimum moved 0.3.6 → 0.3.7 so it stays newer
+  than the engine.
+- Tests: TS 64, Go vet+test, Rust 28 unit + 5 conformance, C kernel
+  (incl. conformance) — all passing.
+- Honest limits unchanged: capture UNVERIFIED on a real machine,
+  audio/clipboard/hardware-encode not implemented, feeds/YARA/
+  signature DBs host-loaded seams, native not bound into Node hosts,
+  apps not re-pinned, not full production. No tag/release object yet
+  (Go submodule needs a `native/go/v0.3.6` subdirectory tag for a
+  semver require) — pin by exact version + merge commit.
+
 ## 0.3.5 — 2026-12-30
 Vendored-source checksum verification — the re-pin step that was still
 manual. Additive, API-stable: no v0.3.4 interface changed. Nexus

@@ -1,7 +1,7 @@
 package nova
 
 // Nova Engine machine-readable app re-pin manifest validator (v0.3.4;
-// vendored-source verification v0.3.5) —
+// vendored-source verification v0.3.5; re-pin report v0.3.6) —
 // Go mirror of src/pin-manifest.ts. NexusRMM media swap is the first
 // re-pin and it is Go, so the first consumer can validate
 // pin-manifest.json natively. Semantics identical to the TS validator;
@@ -357,4 +357,111 @@ func VerifyVendoredSources(m PinManifest, actual map[string]string, paths []stri
 		verified++
 	}
 	return VendoredSourcesResult{OK: true, Reason: "ok", Verified: verified}
+}
+
+// RepinReport is the host re-pin attestation (v0.3.6): one fail-closed
+// structured result proving exact pin, handshake minimum, required
+// capabilities implemented, optional audio/clipboard unavailable, and
+// the vendored subset checksum-verified. StatusAfter is "re-pinned"
+// only when OK and a valid pinCommit was presented.
+type RepinReport struct {
+	OK                   bool     `json:"ok"`
+	Reason               string   `json:"reason"`
+	Offending            string   `json:"offending,omitempty"`
+	Consumer             string   `json:"consumer,omitempty"`
+	App                  string   `json:"app,omitempty"`
+	Language             string   `json:"language,omitempty"`
+	Order                int      `json:"order,omitempty"`
+	EngineVersion        string   `json:"engineVersion"`
+	Pin                  string   `json:"pin,omitempty"`
+	HandshakeMinVersion  string   `json:"handshakeMinVersion,omitempty"`
+	RequiredCapabilities []string `json:"requiredCapabilities"`
+	AvailableOptional    []string `json:"availableOptional"`
+	UnavailableOptional  []string `json:"unavailableOptional"`
+	Verified             int      `json:"verified"`
+	StatusBefore         string   `json:"statusBefore,omitempty"`
+	StatusAfter          string   `json:"statusAfter,omitempty"`
+	PinCommit            string   `json:"pinCommit,omitempty"`
+}
+
+// BuildRepinReport mirrors TS buildRepinReport. pinCommit "" means no
+// commit presented: the report proves readiness, StatusAfter stays.
+// Unknown or excluded consumers are refused. Conformance repinReport
+// cases are asserted identically in both suites; Rust/C do not parse
+// the manifest — no parity claimed there.
+func BuildRepinReport(m PinManifest, consumer string, actual map[string]string, paths []string, pinCommit string) RepinReport {
+	base := RepinReport{
+		Reason: "invalid_manifest", EngineVersion: Version,
+		RequiredCapabilities: []string{}, AvailableOptional: []string{},
+		UnavailableOptional: []string{},
+	}
+	if pinManifestBounded(consumer) {
+		base.Consumer = consumer
+	}
+	fail := func(reason, offending string) RepinReport {
+		r := base
+		r.OK = false
+		r.Reason = reason
+		r.Offending = offending
+		return r
+	}
+	if r := ValidatePinManifest(m); !r.OK {
+		return fail(r.Reason, r.Offending)
+	}
+	if !pinManifestBounded(consumer) {
+		return fail("unknown_consumer", "")
+	}
+	for _, name := range PinManifestExcluded {
+		if pinManifestNormalize(name) == pinManifestNormalize(consumer) {
+			return fail("excluded_app_present", consumer)
+		}
+	}
+	var entry *PinManifestApp
+	for i := range m.Apps {
+		if m.Apps[i].Consumer == consumer {
+			entry = &m.Apps[i]
+			break
+		}
+	}
+	if entry == nil {
+		return fail("unknown_consumer", consumer)
+	}
+	base.App = entry.App
+	base.Language = entry.Language
+	base.Order = entry.Order
+	base.Pin = entry.Pin
+	base.HandshakeMinVersion = entry.HandshakeMinVersion
+	base.RequiredCapabilities = append([]string{}, entry.RequiredCapabilities...)
+	for _, cap := range entry.OptionalCapabilities {
+		if pinManifestContains(EngineNotImplementedCapabilities, cap) {
+			base.UnavailableOptional = append(base.UnavailableOptional, cap)
+		} else {
+			base.AvailableOptional = append(base.AvailableOptional, cap)
+		}
+	}
+	base.StatusBefore = entry.Status
+	base.StatusAfter = entry.Status
+
+	if pinCommit != "" && !pinManifestIsHex(pinCommit, 40) {
+		return fail("invalid_status", consumer)
+	}
+	if entry.Status == "re-pinned" && pinCommit != "" && pinCommit != entry.PinCommit {
+		return fail("invalid_status", consumer)
+	}
+	vendored := VerifyVendoredSources(m, actual, paths)
+	base.Verified = vendored.Verified
+	if !vendored.OK {
+		return fail(vendored.Reason, vendored.Offending)
+	}
+	commit := pinCommit
+	if commit == "" && entry.Status == "re-pinned" {
+		commit = entry.PinCommit
+	}
+	base.OK = true
+	base.Reason = "ok"
+	base.PinCommit = commit
+	if commit != "" {
+		base.StatusAfter = "re-pinned"
+	}
+	return base
 }

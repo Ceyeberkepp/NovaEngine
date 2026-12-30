@@ -76,7 +76,7 @@
     "security.watermark",
     "security.redaction"
   ],
-  "engineVersion": "0.3.5",
+  "engineVersion": "0.3.6",
   "fixture": "nova-engine-conformance",
   "fixtureVersion": 1,
   "geometry": [
@@ -125,7 +125,7 @@
   ],
   "handshake": [
     {
-      "minVersion": "0.3.5",
+      "minVersion": "0.3.6",
       "negotiated": [
         "core.pipeline",
         "media.video"
@@ -164,7 +164,7 @@
       "required": []
     },
     {
-      "minVersion": "0.3.6",
+      "minVersion": "0.3.7",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
@@ -241,7 +241,7 @@
       ]
     },
     {
-      "minVersion": "0.3.5",
+      "minVersion": "0.3.6",
       "negotiated": [
         "core.cache",
         "media.video"
@@ -268,7 +268,7 @@
       ]
     },
     {
-      "minVersion": "0.3.5",
+      "minVersion": "0.3.6",
       "negotiated": [],
       "ok": true,
       "optional": [
@@ -285,7 +285,7 @@
       ]
     },
     {
-      "minVersion": "0.3.5",
+      "minVersion": "0.3.6",
       "negotiated": [],
       "offending": "media.audio",
       "ok": false,
@@ -417,7 +417,7 @@
     "security.yara",
     "security.signature_databases"
   ],
-  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; v0.3.4 pinManifest and v0.3.5 vendoredSources cases are asserted in TS/Go only \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
+  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. Kernel-step limits, stated plainly: the C kernel has no SHA-256 or RTCStats loss function, so auditChain and lossFraction are asserted in TS/Go/Rust and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities; v0.3.4 pinManifest and v0.3.5 vendoredSources and v0.3.6 repinReport cases are asserted in TS/Go only \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus.",
   "pinManifest": [
     {
       "case": "valid",
@@ -483,6 +483,68 @@
       "case": "repinned_without_commit",
       "ok": false,
       "reason": "invalid_status"
+    }
+  ],
+  "repinReport": [
+    {
+      "case": "valid_with_commit",
+      "ok": true,
+      "reason": "ok",
+      "statusAfter": "re-pinned",
+      "unavailableOptional": [
+        "media.audio",
+        "media.clipboard"
+      ],
+      "verified": 6
+    },
+    {
+      "case": "valid_without_commit",
+      "ok": true,
+      "reason": "ok",
+      "statusAfter": "not-repinned",
+      "unavailableOptional": [
+        "media.audio",
+        "media.clipboard"
+      ],
+      "verified": 6
+    },
+    {
+      "case": "unknown_consumer",
+      "ok": false,
+      "reason": "unknown_consumer",
+      "statusAfter": "",
+      "unavailableOptional": [],
+      "verified": 0
+    },
+    {
+      "case": "excluded_consumer",
+      "ok": false,
+      "reason": "excluded_app_present",
+      "statusAfter": "",
+      "unavailableOptional": [],
+      "verified": 0
+    },
+    {
+      "case": "checksum_mismatch",
+      "ok": false,
+      "reason": "checksum_mismatch",
+      "statusAfter": "not-repinned",
+      "unavailableOptional": [
+        "media.audio",
+        "media.clipboard"
+      ],
+      "verified": 2
+    },
+    {
+      "case": "invalid_pin_commit",
+      "ok": false,
+      "reason": "invalid_status",
+      "statusAfter": "not-repinned",
+      "unavailableOptional": [
+        "media.audio",
+        "media.clipboard"
+      ],
+      "verified": 0
     }
   ],
   "scaleBgra2x2To1x1": {

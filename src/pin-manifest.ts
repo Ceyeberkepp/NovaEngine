@@ -1,5 +1,5 @@
 // Nova Engine machine-readable app re-pin manifest (v0.3.4;
-// vendored-source verification v0.3.5).
+// vendored-source verification v0.3.5; re-pin report v0.3.6).
 //
 // Why: docs/PIN-MANIFEST.md states the re-pin contract in prose; hosts
 // and workers kept having to re-read it by eye. pin-manifest.json at the
@@ -135,7 +135,8 @@ export type PinManifestReason =
   | "invalid_checksum"
   | "invalid_vendored_sources"
   | "duplicate_checksum_path"
-  | "checksum_mismatch";
+  | "checksum_mismatch"
+  | "unknown_consumer";
 
 export interface PinManifestResult {
   ok: boolean;
@@ -335,4 +336,101 @@ export function verifyVendoredSources(
     verified++;
   }
   return { ok: true, reason: "ok", offending: null, verified };
+}
+
+export interface RepinReport {
+  ok: boolean;
+  reason: PinManifestReason;
+  offending: string | null;
+  consumer: string | null;
+  app: string | null;
+  language: string | null;
+  order: number | null;
+  engineVersion: string;
+  pin: string | null;
+  handshakeMinVersion: string | null;
+  /** Required capabilities, all proven implemented by manifest validation. */
+  requiredCapabilities: string[];
+  /** Optional capabilities this engine implements. */
+  availableOptional: string[];
+  /** Optional capabilities honestly unavailable (media.audio/clipboard). */
+  unavailableOptional: string[];
+  /** Vendored files proven to match the manifest checksums. */
+  verified: number;
+  statusBefore: PinManifestStatus | null;
+  /** "re-pinned" only when ok AND a valid pinCommit was presented. */
+  statusAfter: PinManifestStatus | null;
+  pinCommit: string | null;
+}
+
+/** Build a host re-pin attestation report (v0.3.6): one fail-closed
+ *  structured result a host/worker attaches to its re-pin PR proving
+ *  the exact engine pin, handshake minimum, required capabilities
+ *  implemented, optional audio/clipboard unavailable (never granted),
+ *  and the vendored subset checksum-verified. The status transition
+ *  to "re-pinned" is reported only with a valid 40-hex pinCommit (the
+ *  host merge commit landing the pin); without one the report proves
+ *  readiness and statusAfter stays as-is. Unknown or excluded
+ *  consumers are refused. Pure; semantics mirror Go BuildRepinReport,
+ *  conformance `repinReport` cases asserted identically in both
+ *  suites. Rust/C do not parse the manifest — no parity claimed. */
+export function buildRepinReport(
+  manifest: unknown,
+  consumer: unknown,
+  actual: unknown,
+  paths?: unknown,
+  pinCommit?: unknown,
+): RepinReport {
+  const base: RepinReport = {
+    ok: false, reason: "invalid_manifest", offending: null,
+    consumer: isBoundedString(consumer) ? consumer : null,
+    app: null, language: null, order: null,
+    engineVersion: ENGINE_VERSION, pin: null, handshakeMinVersion: null,
+    requiredCapabilities: [], availableOptional: [], unavailableOptional: [],
+    verified: 0, statusBefore: null, statusAfter: null, pinCommit: null,
+  };
+  const fail = (reason: PinManifestReason, offending: string | null = null,
+    extra: Partial<RepinReport> = {}): RepinReport =>
+    ({ ...base, ...extra, ok: false, reason, offending });
+
+  const manifestResult = validatePinManifest(manifest);
+  if (!manifestResult.ok)
+    return fail(manifestResult.reason, manifestResult.offending);
+  if (!isBoundedString(consumer))
+    return fail("unknown_consumer");
+  const excludedNorm = new Set(PIN_MANIFEST_EXCLUDED.map(normalizeName));
+  if (excludedNorm.has(normalizeName(consumer)))
+    return fail("excluded_app_present", consumer);
+  const entry = (manifest as PinManifest).apps.find((a) => a.consumer === consumer);
+  if (!entry) return fail("unknown_consumer", consumer);
+
+  const notImpl = new Set<string>(ENGINE_NOT_IMPLEMENTED_CAPABILITIES);
+  const described: Partial<RepinReport> = {
+    app: entry.app, language: entry.language, order: entry.order,
+    pin: entry.pin, handshakeMinVersion: entry.handshakeMinVersion,
+    requiredCapabilities: [...entry.requiredCapabilities],
+    availableOptional: entry.optionalCapabilities.filter((c) => !notImpl.has(c)),
+    unavailableOptional: entry.optionalCapabilities.filter((c) => notImpl.has(c)),
+    statusBefore: entry.status, statusAfter: entry.status,
+  };
+
+  if (pinCommit !== undefined
+      && (typeof pinCommit !== "string" || !COMMIT_HEX.test(pinCommit)))
+    return fail("invalid_status", consumer, described);
+  if (entry.status === "re-pinned" && pinCommit !== undefined
+      && pinCommit !== entry.pinCommit)
+    return fail("invalid_status", consumer, described);
+
+  const vendored = verifyVendoredSources(manifest, actual, paths);
+  if (!vendored.ok)
+    return fail(vendored.reason, vendored.offending,
+      { ...described, verified: vendored.verified });
+
+  const commit = typeof pinCommit === "string" ? pinCommit
+    : entry.status === "re-pinned" ? entry.pinCommit ?? null : null;
+  return {
+    ...base, ...described, ok: true, reason: "ok", offending: null,
+    verified: vendored.verified, pinCommit: commit,
+    statusAfter: commit ? "re-pinned" : entry.status,
+  };
 }

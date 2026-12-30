@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  NOVA_ENGINE_VERSION, validatePinManifest, verifyVendoredSources,
+  NOVA_ENGINE_VERSION, validatePinManifest, verifyVendoredSources, buildRepinReport,
   PIN_MANIFEST_CHECKSUM_PATHS,
   ENGINE_NOT_IMPLEMENTED_CAPABILITIES,
 } from "../dist/index.js";
@@ -40,10 +40,10 @@ function mutate(name, m) {
   return m;
 }
 
-test("pin manifest: shipped manifest validates at 0.3.5, honest statuses", () => {
-  assert.equal(NOVA_ENGINE_VERSION, "0.3.5");
+test("pin manifest: shipped manifest validates at 0.3.6, honest statuses", () => {
+  assert.equal(NOVA_ENGINE_VERSION, "0.3.6");
   assert.deepEqual(validatePinManifest(shipped), { ok: true, reason: "ok", offending: null });
-  assert.equal(shipped.engineVersion, "0.3.5");
+  assert.equal(shipped.engineVersion, "0.3.6");
   assert.deepEqual(shipped.excluded, ["Nexus Workspace", "NovaNexus"]);
   assert.deepEqual([...shipped.notImplementedCapabilities],
     [...ENGINE_NOT_IMPLEMENTED_CAPABILITIES]);
@@ -51,8 +51,8 @@ test("pin manifest: shipped manifest validates at 0.3.5, honest statuses", () =>
   assert.equal(shipped.apps[0].consumer, "nexusrmm-media");
   assert.equal(shipped.apps[0].language, "go");
   for (const app of shipped.apps) {
-    assert.equal(app.pin, "0.3.5", app.consumer);
-    assert.equal(app.handshakeMinVersion, "0.3.5", app.consumer);
+    assert.equal(app.pin, "0.3.6", app.consumer);
+    assert.equal(app.handshakeMinVersion, "0.3.6", app.consumer);
     assert.ok(app.status === "not-repinned" || app.status === "not-bound", app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.audio"), app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.clipboard"), app.consumer);
@@ -159,4 +159,39 @@ test("vendored sources: real tree hashes verify; malformed never throws", () => 
   assert.equal(r.reason, "checksum_mismatch");
   assert.equal(r.offending, "src/media.ts");
   assert.ok(r.verified > 0 && r.verified < 38);
+});
+
+test("repin report: conformance cases (same in Go)", () => {
+  assert.ok(vectors.repinReport.length > 0);
+  const commit = "a".repeat(40);
+  for (const c of vectors.repinReport) {
+    const actual = Object.fromEntries(
+      GO_SUBSET.map(p => [p, shipped.sourceChecksums[p]]));
+    let consumer = "nexusrmm-media", pinCommit;
+    switch (c.case) {
+      case "valid_with_commit": pinCommit = commit; break;
+      case "valid_without_commit": break;
+      case "unknown_consumer": consumer = "no-such-consumer"; break;
+      case "excluded_consumer": consumer = "NovaNexus"; break;
+      case "checksum_mismatch": actual["native/go/nova.go"] = "0".repeat(64); break;
+      case "invalid_pin_commit": pinCommit = "not-a-commit"; break;
+      default: throw new Error("unknown case " + c.case);
+    }
+    const r = buildRepinReport(shipped, consumer, actual, GO_SUBSET, pinCommit);
+    assert.equal(r.ok, c.ok, c.case);
+    assert.equal(r.reason, c.reason, c.case);
+    assert.equal(r.verified, c.verified, c.case);
+    assert.equal(r.statusAfter ?? "", c.statusAfter, c.case);
+    assert.deepEqual(r.unavailableOptional, c.unavailableOptional, c.case);
+    if (c.ok) {
+      assert.equal(r.pin, NOVA_ENGINE_VERSION, c.case);
+      assert.equal(r.handshakeMinVersion, NOVA_ENGINE_VERSION, c.case);
+      assert.ok(r.requiredCapabilities.includes("media.video"), c.case);
+      assert.equal(r.pinCommit, pinCommit ?? null, c.case);
+    }
+  }
+  for (const bad of [null, undefined, 42, "x", []]) {
+    assert.equal(buildRepinReport(shipped, bad, {}).ok, false);
+    assert.equal(buildRepinReport(bad, "nexusrmm-media", {}).ok, false);
+  }
 });

@@ -1,6 +1,6 @@
 package nova
 
-// Nova Engine handshake / capability negotiation (v0.3.5; handshake
+// Nova Engine handshake / capability negotiation (v0.3.6; handshake
 // introduced v0.3.2, optional capabilities v0.3.3) — Go mirror of
 // src/handshake.ts. Semantics identical in TS/Go/Rust/C and pinned by
 // ../../conformance/vectors.json, asserted in all four test suites.
