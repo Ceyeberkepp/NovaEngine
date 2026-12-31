@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.3.7"; }
+const char *nova_kernel_version(void) { return "0.3.8"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -401,7 +401,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.7) ----
+/* ---- Handshake / capability negotiation (v0.3.8) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -596,7 +596,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.7" parses but is not an exact pin.
+    /* Canonical form only: "00.3.8" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {

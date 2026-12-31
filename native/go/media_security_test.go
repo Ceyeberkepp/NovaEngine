@@ -155,7 +155,7 @@ func TestIocAndScanners(t *testing.T) {
 	if !VerifyWatermark("secret", "licensee-1", wm) || VerifyWatermark("secret", "licensee-2", wm) {
 		t.Fatal("watermark verify wrong")
 	}
-	if Version != "0.3.7" {
+	if Version != "0.3.8" {
 		t.Fatalf("version = %s", Version)
 	}
 }
@@ -225,5 +225,95 @@ func TestV031ScannerHardening(t *testing.T) {
 	}
 	if _, errored, clean := ScanWithScannersBounded([]SignatureScanner{hs, ps}, data, 4); len(errored) != 2 || clean {
 		t.Fatal("oversize aggregate must error every scanner, never clean")
+	}
+}
+
+func TestClipboardSyncCore(t *testing.T) {
+	req := ClipboardSyncRequest{SessionID: "s1", Consent: true, Direction: "bidirectional", Format: "text/plain", MaxBytes: 16}
+	host, reason := NewClipboardSync(req, "host")
+	if reason != "" {
+		t.Fatalf("host sync: %s", reason)
+	}
+	client, _ := NewClipboardSync(req, "client")
+	msg, reason := host.OfferLocal("hello")
+	if reason != "" || msg.Seq != 1 || msg.Hash != ClipboardTextHash("hello") {
+		t.Fatalf("offer: %+v %s", msg, reason)
+	}
+	text, reason := client.AcceptRemote(msg)
+	if reason != "" || text != "hello" {
+		t.Fatalf("accept: %q %s", text, reason)
+	}
+	if _, reason := host.OfferLocal("hello"); reason != "clipboard_unchanged" {
+		t.Fatalf("unchanged: %s", reason)
+	}
+	if _, reason := client.AcceptRemote(msg); reason != "clipboard_stale" {
+		t.Fatalf("stale: %s", reason)
+	}
+	echo := msg
+	echo.Seq = 2
+	echo.Origin = "client"
+	if _, reason := host.AcceptRemote(echo); reason != "clipboard_echo" {
+		t.Fatalf("echo: %s", reason)
+	}
+	if _, reason := host.OfferLocal("xxxxxxxxxxxxxxxxx"); reason != "clipboard_too_large" {
+		t.Fatalf("too large: %s", reason)
+	}
+	if _, reason := NewClipboardSync(ClipboardSyncRequest{SessionID: "s1", Direction: "bidirectional", Format: "text/plain", MaxBytes: 16}, "host"); reason == "" {
+		t.Fatal("no consent must refuse")
+	}
+	if ReportMediaCapabilities(SoftwareX264Backend{}).Clipboard {
+		t.Fatal("clipboard capability must stay false until host adapter proven")
+	}
+}
+
+func TestAudioPacketizerAndJitter(t *testing.T) {
+	if ExpectedPCMBytes(48000, 1, 20) != 1920 || ExpectedPCMBytes(48000, 1, 15) != 0 {
+		t.Fatal("expected PCM bytes wrong")
+	}
+	req := AudioChannelRequest{SessionID: "s1", Consent: true, Direction: "host_to_client", Codec: "opus", SampleRateHz: 48000, Channels: 1, MaxBitrateKbps: 64}
+	packetizer, reason := NewAudioPacketizer(req)
+	if reason != "" {
+		t.Fatalf("packetizer: %s", reason)
+	}
+	silence, reason := packetizer.Push(make([]byte, 1920), 20, 1000)
+	if reason != "" || !silence.Silence || silence.Encoded || silence.Seq != 1 {
+		t.Fatalf("silence packet: %+v %s", silence, reason)
+	}
+	loud := make([]byte, 1920)
+	for i := 0; i+1 < len(loud); i += 2 {
+		loud[i+1] = 0x40
+	}
+	tone, _ := packetizer.Push(loud, 20, 1020)
+	if tone.Silence || tone.Peak < 0.49 || tone.Peak > 0.51 {
+		t.Fatalf("tone packet: %+v", tone)
+	}
+	if _, reason := packetizer.Push(make([]byte, 100), 20, 1040); reason != "invalid_audio_frame" {
+		t.Fatalf("bad frame: %s", reason)
+	}
+	jb := NewAudioJitterBuffer(3)
+	if reason := jb.Push(AudioPacket{Seq: 2}); reason != "" {
+		t.Fatalf("jb push: %s", reason)
+	}
+	if packet, ok := jb.Pop(); !ok || packet.Seq != 2 {
+		t.Fatalf("jb pop: %+v %v", packet, ok)
+	}
+	if reason := jb.Push(AudioPacket{Seq: 2}); reason != "audio_packet_late" {
+		t.Fatalf("jb late: %s", reason)
+	}
+	_ = jb.Push(AudioPacket{Seq: 4})
+	if reason := jb.Push(AudioPacket{Seq: 4}); reason != "audio_packet_duplicate" {
+		t.Fatalf("jb duplicate: %s", reason)
+	}
+	if _, ok := jb.Pop(); ok {
+		t.Fatal("gap at 3 must hold pop")
+	}
+	if jb.SkipGap() != 1 {
+		t.Fatal("skip gap must report 1")
+	}
+	if packet, ok := jb.Pop(); !ok || packet.Seq != 4 {
+		t.Fatalf("jb pop after skip: %+v %v", packet, ok)
+	}
+	if ReportMediaCapabilities(SoftwareX264Backend{}).Audio {
+		t.Fatal("audio capability must stay false until capture/encode proven")
 	}
 }

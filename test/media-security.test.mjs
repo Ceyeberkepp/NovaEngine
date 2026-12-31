@@ -12,7 +12,7 @@ import {
   validateAudioChannelRequest, validateClipboardSyncRequest, MAX_CLIPBOARD_BYTES,
 } from "../dist/index.js";
 
-test("version 0.3.7 media+security", () => assert.equal(NOVA_ENGINE_VERSION, "0.3.7"));
+test("version 0.3.8 media+security", () => assert.equal(NOVA_ENGINE_VERSION, "0.3.8"));
 
 test("media geometry: 4K->1080p, odd evened, no upscale, invalid zero", () => {
   assert.deepEqual(scaledGeometry(3840, 2160, 1920), { width: 1920, height: 1080 });
@@ -244,4 +244,74 @@ test("v0.3.1 scanner hardening: duplicates, blank ids, copy, oversize never clea
   assert.deepEqual(agg.errored, ["nova-hash-signatures", "nova-byte-patterns"]);
   const okAgg = await scanWithScanners([hs, ps], data);
   assert.equal(okAgg.oversize, false); assert.equal(okAgg.hits.length, 2);
+});
+
+test('clipboard sync core: consent/direction/size/echo/stale gates', async () => {
+  const { createClipboardSync, clipboardTextHash, reportMediaCapabilities } =
+    await import('../dist/media.js');
+  const req = { sessionId: 's1', consent: true, direction: 'bidirectional', format: 'text/plain', maxBytes: 16 };
+  const host = createClipboardSync(req, 'host');
+  assert.equal(host.ok, true);
+  const client = createClipboardSync(req, 'client');
+  assert.equal(client.ok, true);
+  // offer + accept round trip
+  const offered = host.sync.offerLocal('hello');
+  assert.equal(offered.ok, true);
+  assert.equal(offered.message.seq, 1);
+  assert.equal(offered.message.hash, clipboardTextHash('hello'));
+  assert.deepEqual(client.sync.acceptRemote(offered.message), { ok: true, text: 'hello', seq: 1 });
+  // unchanged suppressed; replay stale; echo refused
+  assert.equal(host.sync.offerLocal('hello').reason, 'clipboard_unchanged');
+  assert.equal(client.sync.acceptRemote(offered.message).reason, 'clipboard_stale');
+  const echo = { ...offered.message, seq: 2, origin: 'client' };
+  assert.equal(host.sync.acceptRemote(echo).reason, 'clipboard_echo');
+  // size + hash tamper + wrong session
+  assert.equal(host.sync.offerLocal('x'.repeat(17)).reason, 'clipboard_too_large');
+  const tampered = { ...offered.message, seq: 5, text: 'hellp' };
+  assert.equal(client.sync.acceptRemote(tampered).reason, 'clipboard_hash_mismatch');
+  assert.equal(client.sync.acceptRemote({ ...offered.message, seq: 6, sessionId: 'no' }).reason, 'invalid_clipboard_message');
+  // direction gate: host_to_client refuses client offers and host accepts
+  const oneWay = createClipboardSync({ ...req, direction: 'host_to_client' }, 'client');
+  assert.equal(oneWay.sync.offerLocal('hi').reason, 'clipboard_direction_denied');
+  const oneWayHost = createClipboardSync({ ...req, direction: 'host_to_client' }, 'host');
+  const fromClient = { type: 'clipboard', sessionId: 's1', seq: 1, origin: 'client', format: 'text/plain', text: 'hi', hash: clipboardTextHash('hi'), byteLength: 2 };
+  assert.equal(oneWayHost.sync.acceptRemote(fromClient).reason, 'clipboard_direction_denied');
+  // no consent, no sync; capabilities stay honest
+  assert.equal(createClipboardSync({ ...req, consent: false }, 'host').ok, false);
+  assert.equal(reportMediaCapabilities().clipboard, false);
+});
+
+test('audio packetizer + jitter buffer: PCM validation, metering, ordering', async () => {
+  const { createAudioPacketizer, expectedPcmBytes, AudioJitterBuffer, reportMediaCapabilities } =
+    await import('../dist/media.js');
+  assert.equal(expectedPcmBytes(48000, 1, 20), 1920);
+  assert.equal(expectedPcmBytes(48000, 2, 10), 1920);
+  assert.equal(expectedPcmBytes(48000, 1, 15), 0);
+  const req = { sessionId: 's1', consent: true, direction: 'host_to_client', codec: 'opus', sampleRateHz: 48000, channels: 1, maxBitrateKbps: 64 };
+  const made = createAudioPacketizer(req);
+  assert.equal(made.ok, true);
+  const silence = made.packetizer.push(new Uint8Array(1920), 20, 1000);
+  assert.equal(silence.ok, true);
+  assert.equal(silence.packet.silence, true);
+  assert.equal(silence.packet.encoded, false); // PCM, not Opus — honest
+  assert.equal(silence.packet.seq, 1);
+  const loud = new Uint8Array(1920);
+  for (let i = 0; i < loud.length; i += 2) { loud[i] = 0x00; loud[i + 1] = 0x40; } // +0.5 FS
+  const tone = made.packetizer.push(loud, 20, 1020);
+  assert.equal(tone.packet.silence, false);
+  assert.ok(Math.abs(tone.packet.peak - 0.5) < 0.001);
+  assert.ok(tone.packet.rmsDbfs > -7 && tone.packet.rmsDbfs < -5);
+  assert.equal(made.packetizer.push(new Uint8Array(100), 20, 1040).reason, 'invalid_audio_frame');
+  assert.equal(createAudioPacketizer({ ...req, consent: false }).ok, false);
+  // jitter: out-of-order held, duplicate/late counted, gap skip explicit
+  const jb = new AudioJitterBuffer(3);
+  assert.equal(jb.push({ seq: 2 }).ok, true);
+  assert.equal(jb.pop().seq, 2); // expected starts at first seen sequence
+  assert.equal(jb.push({ seq: 2 }).reason, 'audio_packet_late');
+  assert.equal(jb.push({ seq: 4 }).ok, true);
+  assert.equal(jb.push({ seq: 4 }).reason, 'audio_packet_duplicate');
+  assert.equal(jb.pop(), null); // gap at 3
+  assert.equal(jb.skipGap(), 1);
+  assert.equal(jb.pop().seq, 4);
+  assert.equal(reportMediaCapabilities().audio, false);
 });

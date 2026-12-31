@@ -128,7 +128,7 @@ test("conformance: scanner bounds + pattern + media seams honest", () => {
   assert.equal(caps.hardwareEncode, v.mediaSeams.hardwareEncode);
 });
 
-test("conformance: exact-pin vectors (v0.3.7, fail-closed)", () => {
+test("conformance: exact-pin vectors (v0.3.8, fail-closed)", () => {
   for (const c of v.exactPin) {
     const r = verifyExactPin(c.expected);
     assert.equal(r.ok, c.ok, JSON.stringify(c));
