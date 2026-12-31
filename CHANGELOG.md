@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.11 — 2026-12-31
+C parity for the RTCStats/RTCP loss-fraction math — the last media
+step the C kernel lacked (TS/Go/Rust already had it). Additive,
+API-stable. Nexus Workspace/NovaNexus remains excluded/untouched.
+Apps re-pin to 0.3.11 in the established order (NexusRMM media
+first); a host still on an older exact pin refuses this copy at
+startup, by design.
+
+- C `nova_loss_fraction_from_stats` (`native/c/nova_kernel.{c,h}`):
+  interval loss from cumulative received/lost counters, identical
+  semantics to TS `lossFractionFromStats` / Go
+  `LossFractionFromStats` / Rust `loss_fraction_from_stats` —
+  measured counters only; empty interval, counter reset, negative
+  counter or NULL out-pointer refuse (0, nothing written) instead of
+  inventing a number. The shared `lossFraction` conformance vectors
+  are now asserted in all four suites (C previously skipped them);
+  auditChain remains TS/Go/Rust only (no C SHA-256).
+- Also fixes C clipboard/audio section comments that said v0.3.11 /
+  Rust v0.3.10 — that core landed C v0.3.10, Rust v0.3.9.
+- Honest limits unchanged: this is loss math only. OS clipboard
+  read/write, microphone/loopback capture and Opus encode are
+  host/platform pieces, still NOT implemented — capability
+  reporting stays audio/clipboard false and the handshake keeps
+  `media.audio`/`media.clipboard` in notImplemented. Capture
+  UNVERIFIED on a real machine, hardware-encode not implemented,
+  native not bound into Node hosts, apps not re-pinned, not full
+  production. No tag/release object yet (Go submodule needs a
+  `native/go/v0.3.11` subdirectory tag for a semver require) — pin
+  by exact version + merge commit.
+
 ## 0.3.10 — 2026-12-31
 C parity for the clipboard sync core + audio PCM pipeline — the last
 language without it (TS/Go v0.3.8, Rust v0.3.9). Additive, API-stable.

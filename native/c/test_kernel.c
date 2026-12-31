@@ -31,11 +31,12 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.10) ----
+/* ---- Cross-language conformance (v0.3.11) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
- * C kernel has no SHA-256 / RTCStats loss step, so auditChain and
- * lossFraction are skipped here (asserted in TS/Go/Rust); every kernel
+ * C kernel has no SHA-256 step, so auditChain is skipped here
+ * (asserted in TS/Go/Rust); lossFraction is asserted here since
+ * v0.3.11 (nova_loss_fraction_from_stats); every kernel
  * step C implements is asserted. Minimal sequential reader: keys are
  * consumed in fixture order. */
 static const char *conf_cur;
@@ -313,7 +314,7 @@ static void run_conformance(void) {
         CHECK(strcmp(reason, "unknown_optional_capability") == 0);
     }
 
-    /* Exact-pin vectors (v0.3.10), one object at a time. A null
+    /* Exact-pin vectors (v0.3.11), one object at a time. A null
      * expected maps to NULL, which must refuse invalid_pin_request. */
     if (!conf_section("exactPin")) return;
     section_end = conf_section_end();
@@ -377,7 +378,45 @@ static void run_conformance(void) {
     CHECK(nova_scale_bgra(frame, 2, 2, scaled, 1, 1) == 0);
     for (int i = 0; i < 4; i++) CHECK(scaled[i] == (unsigned char)expected[i]);
 
-    /* AIMD vectors (lossFraction has no C step; skipped). */
+    /* Loss-fraction vectors (v0.3.11): expected null = empty interval
+     * or counter reset, which must refuse (0) and write nothing. */
+    if (!conf_section("lossFraction")) return;
+    section_end = conf_section_end();
+    obj = strchr(conf_cur, '{');
+    int loss_cases = 0;
+    while (obj && obj < section_end) {
+        const char *obj_end = conf_obj_end(obj);
+        conf_cur = obj; long long prev_recv = conf_int("prevReceived");
+        conf_cur = obj; long long prev_lost = conf_int("prevLost");
+        conf_cur = obj; long long cur_recv = conf_int("curReceived");
+        conf_cur = obj; long long cur_lost = conf_int("curLost");
+        conf_cur = obj;
+        int want_null = 0;
+        double want = 0;
+        if (conf_find("expected")) {
+            if (strncmp(conf_cur, "null", 4) == 0) want_null = 1;
+            else want = strtod(conf_cur, NULL);
+        } else { conf_fail("expected"); return; }
+        double got = -1.0;
+        int ok = nova_loss_fraction_from_stats(
+            prev_recv, prev_lost, cur_recv, cur_lost, &got);
+        if (want_null) CHECK(ok == 0 && got == -1.0);
+        else CHECK(ok == 1 && fabs(got - want) < 1e-12);
+        loss_cases++;
+        obj = strchr(obj_end, '{');
+    }
+    CHECK(loss_cases >= 4);
+    {
+        double got = -1.0;
+        CHECK(nova_loss_fraction_from_stats(0, 0, 0, 5, &got) == 1 && got == 1.0);
+        CHECK(nova_loss_fraction_from_stats(0, 0, 5, 0, &got) == 1 && got == 0.0);
+        got = -1.0;
+        CHECK(nova_loss_fraction_from_stats(-1, 0, 10, 1, &got) == 0 && got == -1.0);
+        CHECK(nova_loss_fraction_from_stats(0, 5, 10, 4, &got) == 0 && got == -1.0);
+        CHECK(nova_loss_fraction_from_stats(0, 0, 10, 1, NULL) == 0);
+    }
+
+    /* AIMD vectors. */
     if (!conf_section("aimd")) return;
     section_end = conf_section_end();
     obj = strchr(conf_cur, '{');
@@ -532,7 +571,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.10") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.11") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */
