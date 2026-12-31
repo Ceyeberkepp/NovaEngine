@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.9 — 2026-12-31
+Rust parity for the clipboard sync core + audio PCM pipeline.
+Additive, API-stable. Nexus Workspace/NovaNexus remains
+excluded/untouched. Apps re-pin to 0.3.9 in the established order
+(NexusRMM media first); a host still on an older exact pin refuses
+this copy at startup, by design.
+
+- Rust `native/rust/src/media.rs`: `ClipboardSync`
+  (consent/direction/size gated, unchanged/echo/stale/hash-tamper
+  refused, FNV-1a `clipboard_text_hash` identical to TS/Go),
+  `AudioPacketizer` + `expected_pcm_bytes` (exact PCM16 frame
+  validation, sequencing, RMS dBFS/peak/silence, `encoded: false`),
+  `AudioJitterBuffer` (bounded in-order, duplicate/late/overflow
+  counted, explicit `skip_gap`). Same reason strings as TS/Go.
+- Honest limits unchanged: OS clipboard read/write, microphone/
+  loopback capture and Opus encode are host/platform pieces, still
+  NOT implemented — `reportMediaCapabilities` /
+  `report_media_capabilities` stay audio/clipboard false and the
+  handshake keeps `media.audio`/`media.clipboard` in notImplemented.
+  C does not carry this core yet (TS/Go/Rust). Capture UNVERIFIED on
+  a real machine, hardware-encode not implemented, native not bound
+  into Node hosts, apps not re-pinned, not full production. No
+  tag/release object yet (Go submodule needs a `native/go/v0.3.9`
+  subdirectory tag for a semver require) — pin by exact version +
+  merge commit.
+
 ## 0.3.8 — 2026-12-30
 Clipboard sync core + audio PCM pipeline — the shared engine logic
 behind the audio/clipboard seams, in TS and Go. Additive, API-stable.

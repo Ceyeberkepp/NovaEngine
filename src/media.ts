@@ -314,7 +314,7 @@ export const unimplementedClipboardChannel: ClipboardChannel = {
 };
 
 
-// ---- Clipboard sync core + audio PCM pipeline (v0.3.8) ----
+// ---- Clipboard sync core + audio PCM pipeline (v0.3.8; Rust parity v0.3.9) ----
 // Real engine logic, honest boundary: this is the sync/packet logic every
 // host shares. It does NOT read or write an OS clipboard, capture a
 // microphone, or encode Opus — those are host/platform pieces, still not
