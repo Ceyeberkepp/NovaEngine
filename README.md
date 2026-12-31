@@ -27,7 +27,7 @@ import { BoundedPipeline, NovaCache, NovaScheduler, SeverityRouter } from "@cyve
 
 Host apps pin an exact version and wire everything through one adapter module
 (`docs/INTEGRATION.md`, pin manifest `docs/PIN-MANIFEST.md`). At startup the
-adapter verifies the exact pin (v0.3.7: `verifyExactPin` / Go
+adapter verifies the exact pin (v0.3.8: `verifyExactPin` / Go
 `VerifyExactPin` / Rust `verify_exact_pin` / C `nova_verify_exact_pin`
 — a newer-but-unpinned copy refuses with `pin_mismatch`, a range or
 non-canonical pin with `invalid_pin_request`) and negotiates the
@@ -41,7 +41,7 @@ reported unavailable (never granted) when asked for optionally. Cross-language
 parity is pinned by `conformance/vectors.json`, asserted in all four suites.
 Zero runtime dependencies, Node ≥ 18, TypeScript.
 
-## Native components (v0.3.7)
+## Native components (v0.3.8)
 
 CPU-bound hot paths also ship natively, where C/Rust/Go make a measured
 difference (`docs/NATIVE.md` for numbers and honest limits):
@@ -70,8 +70,8 @@ npm run bench # same-host throughput/latency/memory numbers
 ## Docs
 
 - `docs/UNIFIED-ENGINE.md` — core+media+security module map, consumption/pinning
-- `docs/PIN-MANIFEST.md` — v0.3.7 exact pins, handshake, re-pin order (NexusRMM media swap first), source checksums
-- `pin-manifest.json` — the same re-pin contract as data (v0.3.7): exact pins,
+- `docs/PIN-MANIFEST.md` — v0.3.8 exact pins, handshake, re-pin order (NexusRMM media swap first), source checksums
+- `pin-manifest.json` — the same re-pin contract as data (v0.3.8): exact pins,
   required/optional capabilities, honest per-app status, source checksums;
   `validatePinManifest` (TS) / `ValidatePinManifest` (Go) fail closed on a
   range pin, a required not-implemented capability, or a missing checksum;

@@ -313,6 +313,253 @@ export const unimplementedClipboardChannel: ClipboardChannel = {
   },
 };
 
+
+// ---- Clipboard sync core + audio PCM pipeline (v0.3.8) ----
+// Real engine logic, honest boundary: this is the sync/packet logic every
+// host shares. It does NOT read or write an OS clipboard, capture a
+// microphone, or encode Opus — those are host/platform pieces, still not
+// implemented, so reportMediaCapabilities() stays audio/clipboard false
+// and the handshake keeps media.audio/media.clipboard notImplemented.
+// When a host adapter lands, it feeds local text/PCM in and applies what
+// comes out; the wire shapes and consent/direction/size gates below do
+// not change.
+
+/** FNV-1a 32-bit over UTF-8 bytes, 8-hex. Echo suppression only — not a
+ *  security hash. Same algorithm in the Go port. */
+export function clipboardTextHash(text: string): string {
+  const bytes = new TextEncoder().encode(String(text));
+  let hash = 0x811c9dc5;
+  for (const b of bytes) {
+    hash ^= b;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+export type ClipboardOrigin = "host" | "client";
+export interface ClipboardMessage {
+  type: "clipboard";
+  sessionId: string;
+  seq: number;
+  origin: ClipboardOrigin;
+  format: "text/plain";
+  text: string;
+  hash: string;
+  byteLength: number;
+}
+export type ClipboardOfferResult =
+  | { ok: true; message: ClipboardMessage }
+  | { ok: false; reason: string };
+export type ClipboardAcceptResult =
+  | { ok: true; text: string; seq: number }
+  | { ok: false; reason: string };
+
+function clipboardDirectionAllows(direction: MediaDirection, from: ClipboardOrigin): boolean {
+  if (direction === "bidirectional") return true;
+  return direction === "host_to_client" ? from === "host" : from === "client";
+}
+
+/** Consent/direction/size-gated clipboard text sync for one session.
+ *  offerLocal() turns local text into a wire message (unchanged text is
+ *  suppressed, so polling a clipboard never spams the peer);
+ *  acceptRemote() validates a peer message and returns text for the host
+ *  to apply — replayed/stale sequences and echoes of our own text are
+ *  refused, never applied twice. */
+export function createClipboardSync(request: unknown, localOrigin: ClipboardOrigin):
+  | { ok: true; sync: {
+      offerLocal(text: unknown): ClipboardOfferResult;
+      acceptRemote(message: unknown): ClipboardAcceptResult;
+      lastSeq(): number;
+    } }
+  | { ok: false; reason: string } {
+  const validated = validateClipboardSyncRequest(request);
+  if (!validated.ok) return { ok: false, reason: validated.reason };
+  if (localOrigin !== "host" && localOrigin !== "client")
+    return { ok: false, reason: "invalid_clipboard_request" };
+  const req = validated.request;
+  let seq = 0;
+  let lastRemoteSeq = 0;
+  let lastHash: string | null = null;
+  return {
+    ok: true,
+    sync: {
+      lastSeq: () => seq,
+      offerLocal(text: unknown): ClipboardOfferResult {
+        if (typeof text !== "string") return { ok: false, reason: "invalid_clipboard_text" };
+        if (!clipboardDirectionAllows(req.direction, localOrigin))
+          return { ok: false, reason: "clipboard_direction_denied" };
+        const byteLength = new TextEncoder().encode(text).length;
+        if (byteLength > req.maxBytes) return { ok: false, reason: "clipboard_too_large" };
+        const hash = clipboardTextHash(text);
+        if (hash === lastHash) return { ok: false, reason: "clipboard_unchanged" };
+        seq += 1;
+        lastHash = hash;
+        return { ok: true, message: {
+          type: "clipboard", sessionId: req.sessionId, seq,
+          origin: localOrigin, format: "text/plain", text, hash, byteLength,
+        } };
+      },
+      acceptRemote(message: unknown): ClipboardAcceptResult {
+        if (!message || typeof message !== "object")
+          return { ok: false, reason: "invalid_clipboard_message" };
+        const m = message as Record<string, unknown>;
+        if (m.type !== "clipboard" || m.sessionId !== req.sessionId
+            || m.format !== "text/plain" || typeof m.text !== "string"
+            || typeof m.seq !== "number" || !Number.isInteger(m.seq) || m.seq < 1
+            || (m.origin !== "host" && m.origin !== "client"))
+          return { ok: false, reason: "invalid_clipboard_message" };
+        if (m.origin === localOrigin)
+          return { ok: false, reason: "clipboard_wrong_origin" };
+        if (!clipboardDirectionAllows(req.direction, m.origin))
+          return { ok: false, reason: "clipboard_direction_denied" };
+        const byteLength = new TextEncoder().encode(m.text).length;
+        if (byteLength > req.maxBytes || m.byteLength !== byteLength)
+          return { ok: false, reason: "clipboard_too_large" };
+        if (m.hash !== clipboardTextHash(m.text))
+          return { ok: false, reason: "clipboard_hash_mismatch" };
+        if (m.seq <= lastRemoteSeq) return { ok: false, reason: "clipboard_stale" };
+        lastRemoteSeq = m.seq;
+        if (m.hash === lastHash) return { ok: false, reason: "clipboard_echo" };
+        lastHash = m.hash as string;
+        return { ok: true, text: m.text, seq: m.seq };
+      },
+    },
+  };
+}
+
+export const AUDIO_FRAME_MS = [10, 20, 40, 60] as const;
+/** Exact PCM16 byte count for one frame, or 0 for an unsupported frame
+ *  duration. Host capture must deliver exactly this many bytes. */
+export function expectedPcmBytes(sampleRateHz: number, channels: number, frameMs: number): number {
+  if (!AUDIO_FRAME_MS.includes(frameMs as typeof AUDIO_FRAME_MS[number])) return 0;
+  const samples = (sampleRateHz * frameMs) / 1000;
+  if (!Number.isInteger(samples) || samples <= 0) return 0;
+  if (channels !== 1 && channels !== 2) return 0;
+  return samples * channels * 2;
+}
+
+export interface AudioPacket {
+  type: "audio";
+  sessionId: string;
+  seq: number;
+  timestampMs: number;
+  frameMs: number;
+  sampleRateHz: number;
+  channels: number;
+  /** Raw PCM16LE, copied. NOT Opus — the host encoder still owns that. */
+  pcm: Uint8Array;
+  encoded: false;
+  rmsDbfs: number;
+  peak: number; // 0..1
+  silence: boolean;
+}
+export type AudioPushResult =
+  | { ok: true; packet: AudioPacket }
+  | { ok: false; reason: string };
+
+/** Validates + sequences host-captured PCM16 frames and meters them
+ *  (RMS dBFS, peak, silence) so hosts can gate/gain before encoding.
+ *  Capture and Opus encoding remain host pieces, not implemented here. */
+export function createAudioPacketizer(request: unknown):
+  | { ok: true; packetizer: {
+      push(pcm: unknown, frameMs?: number, timestampMs?: number): AudioPushResult;
+      lastSeq(): number;
+    } }
+  | { ok: false; reason: string } {
+  const validated = validateAudioChannelRequest(request);
+  if (!validated.ok) return { ok: false, reason: validated.reason };
+  const req = validated.request;
+  let seq = 0;
+  return {
+    ok: true,
+    packetizer: {
+      lastSeq: () => seq,
+      push(pcm: unknown, frameMs = 20, timestampMs = 0): AudioPushResult {
+        const expected = expectedPcmBytes(req.sampleRateHz, req.channels, frameMs);
+        if (!expected || !(pcm instanceof Uint8Array) || pcm.length !== expected
+            || !Number.isFinite(timestampMs) || timestampMs < 0)
+          return { ok: false, reason: "invalid_audio_frame" };
+        let sumSquares = 0;
+        let peak = 0;
+        const samples = pcm.length / 2;
+        for (let i = 0; i < pcm.length; i += 2) {
+          let v = pcm[i] | (pcm[i + 1] << 8);
+          if (v >= 0x8000) v -= 0x10000;
+          const normalized = v / 32768;
+          sumSquares += normalized * normalized;
+          peak = Math.max(peak, Math.abs(normalized));
+        }
+        const rms = Math.sqrt(sumSquares / samples);
+        const rmsDbfs = rms > 0 ? 20 * Math.log10(rms) : -Infinity;
+        seq += 1;
+        return { ok: true, packet: {
+          type: "audio", sessionId: req.sessionId, seq,
+          timestampMs, frameMs, sampleRateHz: req.sampleRateHz,
+          channels: req.channels, pcm: new Uint8Array(pcm), encoded: false,
+          rmsDbfs, peak, silence: rmsDbfs < -60,
+        } };
+      },
+    },
+  };
+}
+
+/** Bounded in-order jitter buffer for audio packets: duplicates and
+ *  late (already-played) sequences are dropped and counted, pop()
+ *  releases only the next expected sequence, skipGap() is the host's
+ *  explicit decision to abandon a missing packet. */
+export class AudioJitterBuffer<T extends { seq: number }> {
+  private packets = new Map<number, T>();
+  private expected: number | null = null;
+  private capacity: number;
+  pushed = 0;
+  droppedDuplicate = 0;
+  droppedLate = 0;
+  droppedOverflow = 0;
+  popped = 0;
+  constructor(capacityPackets = 50) {
+    this.capacity = Number.isInteger(capacityPackets) && capacityPackets > 0
+      ? Math.min(capacityPackets, 1000) : 50;
+  }
+  get buffered(): number { return this.packets.size; }
+  push(packet: T): { ok: boolean; reason?: string } {
+    if (!packet || !Number.isInteger(packet.seq) || packet.seq < 1)
+      return { ok: false, reason: "invalid_audio_packet" };
+    if (this.expected !== null && packet.seq < this.expected) {
+      this.droppedLate += 1;
+      return { ok: false, reason: "audio_packet_late" };
+    }
+    if (this.packets.has(packet.seq)) {
+      this.droppedDuplicate += 1;
+      return { ok: false, reason: "audio_packet_duplicate" };
+    }
+    if (this.packets.size >= this.capacity) {
+      this.droppedOverflow += 1;
+      return { ok: false, reason: "audio_jitter_overflow" };
+    }
+    if (this.expected === null) this.expected = packet.seq;
+    this.packets.set(packet.seq, packet);
+    this.pushed += 1;
+    return { ok: true };
+  }
+  pop(): T | null {
+    if (this.expected === null) return null;
+    const packet = this.packets.get(this.expected);
+    if (!packet) return null;
+    this.packets.delete(this.expected);
+    this.expected += 1;
+    this.popped += 1;
+    return packet;
+  }
+  /** Abandon the missing expected packet(s) up to the lowest buffered. */
+  skipGap(): number {
+    if (this.expected === null || this.packets.size === 0) return 0;
+    const lowest = Math.min(...this.packets.keys());
+    const skipped = Math.max(0, lowest - this.expected);
+    this.expected = lowest;
+    return skipped;
+  }
+}
+
 /** One-call media engine facade for host adapters. */
 export function createMediaEngine(opts: {
   startKbps?: number; minKbps?: number; maxKbps?: number; maxFps?: number; maxWidth?: number;
@@ -331,6 +578,8 @@ export function createMediaEngine(opts: {
     clipboard: unimplementedClipboardChannel,
     validateAudioRequest: validateAudioChannelRequest,
     validateClipboardRequest: validateClipboardSyncRequest,
+    createClipboardSync,
+    createAudioPacketizer,
   };
 }
 export type MediaEngine = ReturnType<typeof createMediaEngine>;

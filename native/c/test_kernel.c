@@ -31,7 +31,7 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.7) ----
+/* ---- Cross-language conformance (v0.3.8) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
  * C kernel has no SHA-256 / RTCStats loss step, so auditChain and
@@ -313,7 +313,7 @@ static void run_conformance(void) {
         CHECK(strcmp(reason, "unknown_optional_capability") == 0);
     }
 
-    /* Exact-pin vectors (v0.3.7), one object at a time. A null
+    /* Exact-pin vectors (v0.3.8), one object at a time. A null
      * expected maps to NULL, which must refuse invalid_pin_request. */
     if (!conf_section("exactPin")) return;
     section_end = conf_section_end();
@@ -532,7 +532,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.7") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.8") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */

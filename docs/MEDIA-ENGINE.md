@@ -1,4 +1,4 @@
-# Nova Media Engine (Nova Engine module, v0.3.7)
+# Nova Media Engine (Nova Engine module, v0.3.8)
 
 Gustavo's direction (2026-12-29): build the media engine from scratch,
 all of it; reuse the building blocks from Nexus Workspace/NovaNexus media
@@ -58,11 +58,21 @@ consent/audit wrap every stage (host session helper + server audit)
   capture, consent UX, and real-machine proof. v0.3.1 fixes the request
   shape + validation (`AudioChannelRequest`: explicit consent, Opus,
   8–48 kHz, 1–2 ch, 16–256 kbps) in TS/Go/Rust/C so hosts consent-gate
-  now; a valid request still returns not-implemented.
+  now; a valid request still returns not-implemented. v0.3.8 adds the
+  shared PCM pipeline core (TS/Go): `createAudioPacketizer` validates
+  exact PCM16 frame sizes (10/20/40/60 ms), sequences and meters frames
+  (RMS dBFS/peak/silence, `encoded: false` — not Opus), and
+  `AudioJitterBuffer` holds in-order playback with duplicate/late/
+  overflow drops counted and explicit gap-skip. Capture + Opus encode
+  remain host work; capability stays false.
 - **Clipboard: not implemented** (`clipboard_not_implemented`); file
   transfer is its own signed, consent-gated host feature, not a media
   channel. v0.3.1 request shape: text/plain only, ≤256 KiB, explicit
-  consent (`ClipboardSyncRequest`).
+  consent (`ClipboardSyncRequest`). v0.3.8 adds the shared sync core
+  (TS/Go): `createClipboardSync` consent/direction/size-gates text,
+  suppresses unchanged offers and echoes, and refuses stale/replayed
+  sequences and hash mismatches. Reading/writing an OS clipboard
+  remains host work; capability stays false.
 - **Frame bounds (v0.3.1):** dimensions >16384 or frames >256 MiB are
   refused in all four languages instead of forcing giant allocations.
 - **Hardware encode: not claimed** (`hardwareEncode: false`) until a

@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.8 — 2026-12-30
+Clipboard sync core + audio PCM pipeline — the shared engine logic
+behind the audio/clipboard seams, in TS and Go. Additive, API-stable.
+Nexus Workspace/NovaNexus remains excluded/untouched. Apps re-pin to
+0.3.8 in the established order (NexusRMM media first); a host still on
+an older exact pin refuses this copy at startup, by design.
+
+- `createClipboardSync` / Go `NewClipboardSync`: consent, direction
+  (host_to_client / client_to_host / bidirectional) and byte-size
+  gated text sync for one session. Unchanged offers are suppressed
+  (`clipboard_unchanged`), echoes of our own text refused
+  (`clipboard_echo`), replayed/stale sequences refused
+  (`clipboard_stale`), hash/byte-length tampering refused. Hash is
+  FNV-1a (`clipboardTextHash` / `ClipboardTextHash`), echo suppression
+  only, identical in TS/Go.
+- `createAudioPacketizer` / Go `NewAudioPacketizer` +
+  `expectedPcmBytes` / `ExpectedPCMBytes`: exact PCM16 frame-size
+  validation (10/20/40/60 ms at the negotiated rate/channels),
+  sequencing, RMS dBFS / peak / silence metering. Packets carry
+  `encoded: false` — raw PCM, not Opus.
+- `AudioJitterBuffer` (TS/Go): bounded in-order playback buffer;
+  duplicate/late/overflow drops counted, `skipGap` is the host's
+  explicit decision to abandon a missing packet.
+- Honest limits unchanged: OS clipboard read/write, microphone/
+  loopback capture and Opus encode are host/platform pieces, still
+  NOT implemented — `reportMediaCapabilities` stays audio/clipboard
+  false and the handshake keeps `media.audio`/`media.clipboard` in
+  notImplemented. Rust/C do not carry this core yet (TS/Go only, like
+  the pin-manifest tooling). Capture UNVERIFIED on a real machine,
+  hardware-encode not implemented, native not bound into Node hosts,
+  not full production. No tag/release object yet (Go submodule needs
+  a `native/go/v0.3.8` subdirectory tag for a semver require) — pin
+  by exact version + merge commit.
+
 ## 0.3.7 — 2026-12-30
 Exact-pin verification — the runtime proof the loaded copy is the
 pinned version, in all four languages. Additive, API-stable. Nexus

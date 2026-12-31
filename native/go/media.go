@@ -418,3 +418,286 @@ func ValidateClipboardSyncRequest(r ClipboardSyncRequest) bool {
 	}
 	return r.Format == "text/plain" && r.MaxBytes >= 1 && r.MaxBytes <= MaxClipboardBytes
 }
+
+// Clipboard sync core + audio PCM pipeline (v0.3.8) — mirror of
+// src/media.ts. Real sync/packet logic; NOT an OS clipboard, microphone
+// capture, or Opus encoder (host/platform pieces, still not implemented,
+// ReportMediaCapabilities stays false). When a host adapter lands it
+// feeds local text/PCM in and applies what comes out.
+
+// ClipboardTextHash is FNV-1a 32-bit over UTF-8 bytes, 8-hex. Echo
+// suppression only — not a security hash.
+func ClipboardTextHash(text string) string {
+	hash := uint32(0x811c9dc5)
+	for i := 0; i < len(text); i++ {
+		hash ^= uint32(text[i])
+		hash *= 0x01000193
+	}
+	return fmt.Sprintf("%08x", hash)
+}
+
+type ClipboardMessage struct {
+	Type       string // "clipboard"
+	SessionID  string
+	Seq        int
+	Origin     string // "host" | "client"
+	Format     string // "text/plain"
+	Text       string
+	Hash       string
+	ByteLength int
+}
+
+func clipboardDirectionAllows(direction, from string) bool {
+	if direction == "bidirectional" {
+		return true
+	}
+	if direction == "host_to_client" {
+		return from == "host"
+	}
+	return from == "client"
+}
+
+// ClipboardSync is the consent/direction/size-gated text sync for one
+// session. OfferLocal suppresses unchanged text; AcceptRemote refuses
+// replayed/stale sequences and echoes of our own text.
+type ClipboardSync struct {
+	req           ClipboardSyncRequest
+	localOrigin   string
+	seq           int
+	lastRemoteSeq int
+	lastHash      string
+	hasHash       bool
+}
+
+func NewClipboardSync(req ClipboardSyncRequest, localOrigin string) (*ClipboardSync, string) {
+	if !ValidateClipboardSyncRequest(req) {
+		return nil, "invalid_clipboard_request"
+	}
+	if localOrigin != "host" && localOrigin != "client" {
+		return nil, "invalid_clipboard_request"
+	}
+	return &ClipboardSync{req: req, localOrigin: localOrigin}, ""
+}
+
+func (s *ClipboardSync) LastSeq() int { return s.seq }
+
+func (s *ClipboardSync) OfferLocal(text string) (ClipboardMessage, string) {
+	if !clipboardDirectionAllows(s.req.Direction, s.localOrigin) {
+		return ClipboardMessage{}, "clipboard_direction_denied"
+	}
+	if len(text) > s.req.MaxBytes {
+		return ClipboardMessage{}, "clipboard_too_large"
+	}
+	hash := ClipboardTextHash(text)
+	if s.hasHash && hash == s.lastHash {
+		return ClipboardMessage{}, "clipboard_unchanged"
+	}
+	s.seq++
+	s.lastHash = hash
+	s.hasHash = true
+	return ClipboardMessage{
+		Type: "clipboard", SessionID: s.req.SessionID, Seq: s.seq,
+		Origin: s.localOrigin, Format: "text/plain", Text: text,
+		Hash: hash, ByteLength: len(text),
+	}, ""
+}
+
+func (s *ClipboardSync) AcceptRemote(m ClipboardMessage) (string, string) {
+	if m.Type != "clipboard" || m.SessionID != s.req.SessionID ||
+		m.Format != "text/plain" || m.Seq < 1 ||
+		(m.Origin != "host" && m.Origin != "client") {
+		return "", "invalid_clipboard_message"
+	}
+	if m.Origin == s.localOrigin {
+		return "", "clipboard_wrong_origin"
+	}
+	if !clipboardDirectionAllows(s.req.Direction, m.Origin) {
+		return "", "clipboard_direction_denied"
+	}
+	if len(m.Text) > s.req.MaxBytes || m.ByteLength != len(m.Text) {
+		return "", "clipboard_too_large"
+	}
+	if m.Hash != ClipboardTextHash(m.Text) {
+		return "", "clipboard_hash_mismatch"
+	}
+	if m.Seq <= s.lastRemoteSeq {
+		return "", "clipboard_stale"
+	}
+	s.lastRemoteSeq = m.Seq
+	if s.hasHash && m.Hash == s.lastHash {
+		return "", "clipboard_echo"
+	}
+	s.lastHash = m.Hash
+	s.hasHash = true
+	return m.Text, ""
+}
+
+// ExpectedPCMBytes is the exact PCM16 byte count for one frame, or 0
+// for an unsupported frame duration (10/20/40/60 ms only).
+func ExpectedPCMBytes(sampleRateHz, channels, frameMs int) int {
+	switch frameMs {
+	case 10, 20, 40, 60:
+	default:
+		return 0
+	}
+	if (sampleRateHz*frameMs)%1000 != 0 {
+		return 0
+	}
+	samples := sampleRateHz * frameMs / 1000
+	if samples <= 0 || (channels != 1 && channels != 2) {
+		return 0
+	}
+	return samples * channels * 2
+}
+
+type AudioPacket struct {
+	Type         string // "audio"
+	SessionID    string
+	Seq          int
+	TimestampMs  int64
+	FrameMs      int
+	SampleRateHz int
+	Channels     int
+	PCM          []byte // raw PCM16LE copy; NOT Opus
+	Encoded      bool   // always false here — host encoder owns Opus
+	RMSDbfs      float64
+	Peak         float64 // 0..1
+	Silence      bool
+}
+
+// AudioPacketizer validates + sequences host-captured PCM16 frames and
+// meters them (RMS dBFS, peak, silence). Capture/Opus remain host work.
+type AudioPacketizer struct {
+	req AudioChannelRequest
+	seq int
+}
+
+func NewAudioPacketizer(req AudioChannelRequest) (*AudioPacketizer, string) {
+	if !ValidateAudioChannelRequest(req) {
+		return nil, "invalid_audio_request"
+	}
+	return &AudioPacketizer{req: req}, ""
+}
+
+func (p *AudioPacketizer) LastSeq() int { return p.seq }
+
+func (p *AudioPacketizer) Push(pcm []byte, frameMs int, timestampMs int64) (AudioPacket, string) {
+	expected := ExpectedPCMBytes(p.req.SampleRateHz, p.req.Channels, frameMs)
+	if expected == 0 || len(pcm) != expected || timestampMs < 0 {
+		return AudioPacket{}, "invalid_audio_frame"
+	}
+	sumSquares := 0.0
+	peak := 0.0
+	samples := len(pcm) / 2
+	for i := 0; i+1 < len(pcm); i += 2 {
+		v := int(pcm[i]) | int(pcm[i+1])<<8
+		if v >= 0x8000 {
+			v -= 0x10000
+		}
+		normalized := float64(v) / 32768.0
+		sumSquares += normalized * normalized
+		if math.Abs(normalized) > peak {
+			peak = math.Abs(normalized)
+		}
+	}
+	rms := math.Sqrt(sumSquares / float64(samples))
+	rmsDbfs := math.Inf(-1)
+	if rms > 0 {
+		rmsDbfs = 20 * math.Log10(rms)
+	}
+	p.seq++
+	copied := make([]byte, len(pcm))
+	copy(copied, pcm)
+	return AudioPacket{
+		Type: "audio", SessionID: p.req.SessionID, Seq: p.seq,
+		TimestampMs: timestampMs, FrameMs: frameMs,
+		SampleRateHz: p.req.SampleRateHz, Channels: p.req.Channels,
+		PCM: copied, Encoded: false, RMSDbfs: rmsDbfs, Peak: peak,
+		Silence: rmsDbfs < -60,
+	}, ""
+}
+
+// AudioJitterBuffer is a bounded in-order buffer: duplicates and late
+// sequences are dropped and counted, Pop releases only the next
+// expected sequence, SkipGap explicitly abandons a missing packet.
+type AudioJitterBuffer struct {
+	packets          map[int]AudioPacket
+	expected         int
+	hasExpected      bool
+	capacity         int
+	Pushed           int
+	DroppedDuplicate int
+	DroppedLate      int
+	DroppedOverflow  int
+	Popped           int
+}
+
+func NewAudioJitterBuffer(capacityPackets int) *AudioJitterBuffer {
+	capacity := capacityPackets
+	if capacity <= 0 {
+		capacity = 50
+	}
+	if capacity > 1000 {
+		capacity = 1000
+	}
+	return &AudioJitterBuffer{packets: map[int]AudioPacket{}, capacity: capacity}
+}
+
+func (b *AudioJitterBuffer) Buffered() int { return len(b.packets) }
+
+func (b *AudioJitterBuffer) Push(packet AudioPacket) string {
+	if packet.Seq < 1 {
+		return "invalid_audio_packet"
+	}
+	if b.hasExpected && packet.Seq < b.expected {
+		b.DroppedLate++
+		return "audio_packet_late"
+	}
+	if _, exists := b.packets[packet.Seq]; exists {
+		b.DroppedDuplicate++
+		return "audio_packet_duplicate"
+	}
+	if len(b.packets) >= b.capacity {
+		b.DroppedOverflow++
+		return "audio_jitter_overflow"
+	}
+	if !b.hasExpected {
+		b.expected = packet.Seq
+		b.hasExpected = true
+	}
+	b.packets[packet.Seq] = packet
+	b.Pushed++
+	return ""
+}
+
+func (b *AudioJitterBuffer) Pop() (AudioPacket, bool) {
+	if !b.hasExpected {
+		return AudioPacket{}, false
+	}
+	packet, exists := b.packets[b.expected]
+	if !exists {
+		return AudioPacket{}, false
+	}
+	delete(b.packets, b.expected)
+	b.expected++
+	b.Popped++
+	return packet, true
+}
+
+func (b *AudioJitterBuffer) SkipGap() int {
+	if !b.hasExpected || len(b.packets) == 0 {
+		return 0
+	}
+	lowest := -1
+	for seq := range b.packets {
+		if lowest < 0 || seq < lowest {
+			lowest = seq
+		}
+	}
+	skipped := lowest - b.expected
+	if skipped < 0 {
+		skipped = 0
+	}
+	b.expected = lowest
+	return skipped
+}

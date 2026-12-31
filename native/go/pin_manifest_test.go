@@ -42,14 +42,14 @@ func TestPinManifestShippedValidates(t *testing.T) {
 	if r := ValidatePinManifest(m); !r.OK || r.Reason != "ok" {
 		t.Fatalf("shipped manifest: %+v", r)
 	}
-	if Version != "0.3.7" || m.EngineVersion != "0.3.7" {
+	if Version != "0.3.8" || m.EngineVersion != "0.3.8" {
 		t.Fatalf("version %s manifest %s", Version, m.EngineVersion)
 	}
 	if m.Apps[0].Consumer != "nexusrmm-media" || m.Apps[0].Language != "go" {
 		t.Fatalf("first re-pin must be NexusRMM media (Go): %+v", m.Apps[0])
 	}
 	for _, app := range m.Apps {
-		if app.Pin != "0.3.7" || app.HandshakeMinVersion != "0.3.7" {
+		if app.Pin != "0.3.8" || app.HandshakeMinVersion != "0.3.8" {
 			t.Fatalf("%s pin %s handshake %s", app.Consumer, app.Pin, app.HandshakeMinVersion)
 		}
 		if app.Status != "not-repinned" && app.Status != "not-bound" {
