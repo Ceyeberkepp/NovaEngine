@@ -419,7 +419,7 @@ func ValidateClipboardSyncRequest(r ClipboardSyncRequest) bool {
 	return r.Format == "text/plain" && r.MaxBytes >= 1 && r.MaxBytes <= MaxClipboardBytes
 }
 
-// Clipboard sync core + audio PCM pipeline (v0.3.8) — mirror of
+// Clipboard sync core + audio PCM pipeline (v0.3.8; Rust parity v0.3.9) — mirror of
 // src/media.ts. Real sync/packet logic; NOT an OS clipboard, microphone
 // capture, or Opus encoder (host/platform pieces, still not implemented,
 // ReportMediaCapabilities stays false). When a host adapter lands it
