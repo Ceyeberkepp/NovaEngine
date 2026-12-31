@@ -30,5 +30,5 @@ pub use media::{report_media_capabilities, scale_bgra, scaled_geometry, validate
 pub use security_engine::{verify_audit_chain, AuditHashChain, BytePatternScanner, HashSignatureScanner, IndicatorType, IocMatcher, LockoutGuard, LockoutOptions, LockoutState, MAX_SCAN_BYTES};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.3.9";
+pub const NOVA_ENGINE_VERSION: &str = "0.3.10";
 pub use handshake::{engine_hello, negotiate_handshake, verify_exact_pin, EngineHello, ExactPinResult, HandshakeRequest, HandshakeResult, UnavailableOptionalCapability, ENGINE_CAPABILITIES, ENGINE_NOT_IMPLEMENTED_CAPABILITIES, MAX_OPTIONAL_CAPABILITIES, MAX_REQUIRED_CAPABILITIES};

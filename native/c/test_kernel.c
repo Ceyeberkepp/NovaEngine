@@ -31,7 +31,7 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.9) ----
+/* ---- Cross-language conformance (v0.3.10) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
  * C kernel has no SHA-256 / RTCStats loss step, so auditChain and
@@ -313,7 +313,7 @@ static void run_conformance(void) {
         CHECK(strcmp(reason, "unknown_optional_capability") == 0);
     }
 
-    /* Exact-pin vectors (v0.3.9), one object at a time. A null
+    /* Exact-pin vectors (v0.3.10), one object at a time. A null
      * expected maps to NULL, which must refuse invalid_pin_request. */
     if (!conf_section("exactPin")) return;
     section_end = conf_section_end();
@@ -532,7 +532,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.9") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.10") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */
@@ -605,6 +605,96 @@ static int run_tests(void) {
     CHECK(nova_scan_size_ok(100, 0) == 1);
     CHECK(nova_scan_size_ok(NOVA_MAX_SCAN_BYTES + 1, 0) == 0);
     CHECK(nova_scan_size_ok(5, 4) == 0);
+
+    /* Clipboard sync core + audio PCM pipeline (v0.3.11 C parity;
+     * mirrors the Rust parity tests; capabilities stay false -- the
+     * handshake conformance below still refuses media.audio/clipboard). */
+    {
+        const char *reason = NULL;
+        char hash_hex[9] = {0};
+        uint64_t seq = 0;
+        nova_clipboard_sync host, client;
+        CHECK(nova_clipboard_sync_init(&host, 1, 2, 16, 0, &reason) == 1);
+        CHECK(nova_clipboard_sync_init(&client, 1, 2, 16, 1, &reason) == 1);
+        CHECK(nova_clipboard_sync_init(&client, 0, 2, 16, 1, &reason) == 0
+              && strcmp(reason, "invalid_clipboard_request") == 0);
+        CHECK(nova_clipboard_sync_init(&client, 1, 2, 16, 1, &reason) == 1);
+        CHECK(nova_clipboard_offer_local(&host, (const unsigned char *)"hello", 5,
+                                         &seq, hash_hex, &reason) == 1 && seq == 1);
+        char expect_hex[9] = {0};
+        nova_clipboard_text_hash((const unsigned char *)"hello", 5, expect_hex);
+        CHECK(strcmp(hash_hex, expect_hex) == 0);
+        CHECK(nova_clipboard_offer_local(&host, (const unsigned char *)"hello", 5,
+                                         &seq, NULL, &reason) == 0
+              && strcmp(reason, "clipboard_unchanged") == 0);
+        CHECK(nova_clipboard_accept_remote(&client, 0, 1,
+                                           (const unsigned char *)"hello", 5, 5,
+                                           hash_hex, &reason) == 1);
+        CHECK(nova_clipboard_accept_remote(&client, 0, 1,
+                                           (const unsigned char *)"hello", 5, 5,
+                                           hash_hex, &reason) == 0
+              && strcmp(reason, "clipboard_stale") == 0);
+        /* Echo of text we just offered is refused, never re-applied. */
+        CHECK(nova_clipboard_accept_remote(&host, 1, 9,
+                                           (const unsigned char *)"hello", 5, 5,
+                                           hash_hex, &reason) == 0
+              && strcmp(reason, "clipboard_echo") == 0);
+        CHECK(nova_clipboard_accept_remote(&host, 1, 10,
+                                           (const unsigned char *)"hello", 5, 5,
+                                           "deadbeef", &reason) == 0
+              && strcmp(reason, "clipboard_hash_mismatch") == 0);
+        CHECK(nova_clipboard_accept_remote(&host, 0, 11,
+                                           (const unsigned char *)"hello", 5, 5,
+                                           hash_hex, &reason) == 0
+              && strcmp(reason, "clipboard_wrong_origin") == 0);
+        CHECK(nova_clipboard_offer_local(&host,
+                                         (const unsigned char *)"xxxxxxxxxxxxxxxxx", 17,
+                                         &seq, NULL, &reason) == 0
+              && strcmp(reason, "clipboard_too_large") == 0);
+        nova_clipboard_sync one_way;
+        CHECK(nova_clipboard_sync_init(&one_way, 1, 0, 16, 1, &reason) == 1);
+        CHECK(nova_clipboard_offer_local(&one_way, (const unsigned char *)"x", 1,
+                                         &seq, NULL, &reason) == 0
+              && strcmp(reason, "clipboard_direction_denied") == 0);
+
+        CHECK(nova_expected_pcm_bytes(48000, 2, 20) == 3840);
+        CHECK(nova_expected_pcm_bytes(48000, 2, 15) == 0);
+        CHECK(nova_expected_pcm_bytes(44100, 1, 10) == 882);
+        nova_audio_packetizer packetizer;
+        CHECK(nova_audio_packetizer_init(&packetizer, 1, 0, 48000, 2, 128, &reason) == 1);
+        static unsigned char silent_pcm[3840];
+        nova_audio_packet packet;
+        CHECK(nova_audio_packetizer_push(&packetizer, silent_pcm, sizeof(silent_pcm),
+                                         20, 0, &packet, &reason) == 1
+              && packet.silence == 1 && packet.encoded == 0 && packet.seq == 1);
+        CHECK(nova_audio_packetizer_push(&packetizer, silent_pcm, 100,
+                                         20, 20, &packet, &reason) == 0
+              && strcmp(reason, "invalid_audio_frame") == 0);
+        static unsigned char loud_pcm[3840];
+        for (size_t i = 0; i < sizeof(loud_pcm); i += 2) {
+            loud_pcm[i] = 0x00; loud_pcm[i + 1] = 0x40; /* 16384 LE */
+        }
+        CHECK(nova_audio_packetizer_push(&packetizer, loud_pcm, sizeof(loud_pcm),
+                                         20, 40, &packet, &reason) == 1
+              && packet.silence == 0 && fabs(packet.peak - 0.5) < 1e-9);
+
+        uint64_t storage[2];
+        nova_audio_jitter_buffer jitter;
+        uint64_t popped = 0;
+        CHECK(nova_audio_jitter_init(&jitter, storage, 2, 2) == 1);
+        CHECK(nova_audio_jitter_push(&jitter, 2, &reason) == 1);
+        CHECK(nova_audio_jitter_push(&jitter, 4, &reason) == 1);
+        CHECK(nova_audio_jitter_push(&jitter, 4, &reason) == 0
+              && strcmp(reason, "audio_packet_duplicate") == 0);
+        CHECK(nova_audio_jitter_push(&jitter, 5, &reason) == 0
+              && strcmp(reason, "audio_jitter_overflow") == 0);
+        CHECK(nova_audio_jitter_pop(&jitter, &popped) == 1 && popped == 2);
+        CHECK(nova_audio_jitter_pop(&jitter, &popped) == 0);
+        CHECK(nova_audio_jitter_skip_gap(&jitter) == 1);
+        CHECK(nova_audio_jitter_pop(&jitter, &popped) == 1 && popped == 4);
+        CHECK(nova_audio_jitter_push(&jitter, 3, &reason) == 0
+              && strcmp(reason, "audio_packet_late") == 0);
+    }
 
     run_conformance();
     if (failures == 0) printf("C kernel tests: all passed\n");
