@@ -155,7 +155,7 @@ func TestIocAndScanners(t *testing.T) {
 	if !VerifyWatermark("secret", "licensee-1", wm) || VerifyWatermark("secret", "licensee-2", wm) {
 		t.Fatal("watermark verify wrong")
 	}
-	if Version != "0.3.10" {
+	if Version != "0.3.11" {
 		t.Fatalf("version = %s", Version)
 	}
 }
