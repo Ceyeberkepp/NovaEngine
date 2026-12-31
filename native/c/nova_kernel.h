@@ -104,6 +104,122 @@ int nova_validate_audio_request(int consent, int direction, int sample_rate_hz,
                                 int channels, int max_bitrate_kbps);
 int nova_validate_clipboard_request(int consent, int direction, int max_bytes);
 
+/* Clipboard sync core + audio PCM pipeline (v0.3.11 C parity; TS/Go
+ * v0.3.8, Rust v0.3.10). Real sync/packet logic, caller-owned state, no
+ * allocation. This does NOT read/write an OS clipboard, capture a
+ * microphone, or encode Opus -- host/platform pieces, still not
+ * implemented, so media.audio/media.clipboard stay not-implemented in
+ * the handshake and capability reporting stays false. Session id and
+ * format strings are caller-checked (kernel takes numeric fields, same
+ * as the seam validation above); every other gate and reason string
+ * matches TS/Go/Rust. Origin: 0=host, 1=client. Direction as above. */
+
+/* FNV-1a 32-bit over the bytes (echo suppression only, not a security
+ * hash); identical to TS clipboardTextHash / Go / Rust. Writes the
+ * 8-hex form + NUL to out_hex when non-NULL (needs 9 bytes). */
+uint32_t nova_clipboard_text_hash(const unsigned char *data, size_t len,
+                                  char *out_hex);
+
+typedef struct {
+    int direction;      /* 0 host_to_client, 1 client_to_host, 2 bidirectional */
+    int local_origin;   /* 0 host, 1 client */
+    int max_bytes;
+    uint64_t seq;
+    uint64_t last_remote_seq;
+    uint32_t last_hash;
+    int has_last_hash;
+    int initialized;
+} nova_clipboard_sync;
+
+/* 1 on a valid consent/direction/size/origin gate, 0 otherwise
+ * (reason_out, may be NULL, gets "invalid_clipboard_request"). */
+int nova_clipboard_sync_init(nova_clipboard_sync *sync, int consent,
+                             int direction, int max_bytes, int local_origin,
+                             const char **reason_out);
+/* Offer local text: 1 + seq/hash out on a new message; 0 with reason
+ * clipboard_direction_denied / clipboard_too_large /
+ * clipboard_unchanged / invalid_clipboard_text (NULL data, len>0). */
+int nova_clipboard_offer_local(nova_clipboard_sync *sync,
+                               const unsigned char *text, size_t len,
+                               uint64_t *seq_out, char *hash_hex_out,
+                               const char **reason_out);
+/* Accept a peer message: 1 + seq out when the host may apply the text;
+ * 0 with reason invalid_clipboard_message / clipboard_wrong_origin /
+ * clipboard_direction_denied / clipboard_too_large (incl. byte_length
+ * mismatch) / clipboard_hash_mismatch / clipboard_stale /
+ * clipboard_echo. hash_hex is the message's claimed 8-hex hash. */
+int nova_clipboard_accept_remote(nova_clipboard_sync *sync, int origin,
+                                 uint64_t seq, const unsigned char *text,
+                                 size_t len, size_t byte_length,
+                                 const char *hash_hex,
+                                 const char **reason_out);
+
+/* Exact PCM16 byte count for one frame (10/20/40/60 ms), 0 unsupported. */
+size_t nova_expected_pcm_bytes(int sample_rate_hz, int channels, int frame_ms);
+
+typedef struct {
+    int sample_rate_hz;
+    int channels;
+    uint64_t seq;
+    int initialized;
+} nova_audio_packetizer;
+
+typedef struct {
+    uint64_t seq;
+    int64_t timestamp_ms;
+    int frame_ms;
+    int sample_rate_hz;
+    int channels;
+    int encoded; /* always 0: raw PCM16LE, NOT Opus */
+    double rms_dbfs; /* -inf for digital silence */
+    double peak;     /* 0..1 */
+    int silence;     /* rms_dbfs < -60 */
+} nova_audio_packet;
+
+/* 1 on a valid audio request gate, 0 + "invalid_audio_request". */
+int nova_audio_packetizer_init(nova_audio_packetizer *packetizer, int consent,
+                               int direction, int sample_rate_hz, int channels,
+                               int max_bitrate_kbps, const char **reason_out);
+/* Validate + sequence one host-captured PCM16 frame and meter it.
+ * 1 + packet out, or 0 + "invalid_audio_frame" (wrong byte count,
+ * unsupported frame_ms, negative timestamp, NULL pcm). The caller owns
+ * the PCM bytes; the kernel copies nothing. */
+int nova_audio_packetizer_push(nova_audio_packetizer *packetizer,
+                               const unsigned char *pcm, size_t len,
+                               int frame_ms, int64_t timestamp_ms,
+                               nova_audio_packet *packet_out,
+                               const char **reason_out);
+
+/* Bounded in-order jitter buffer over caller-owned sequence storage
+ * (capacity 1..1000, clamped like TS/Go/Rust; invalid capacity => 50
+ * capped by storage). The caller maps seq -> packet; the kernel owns
+ * ordering only. Duplicate/late/overflow drops are counted. */
+typedef struct {
+    uint64_t *seqs; /* caller storage, storage_capacity entries */
+    size_t storage_capacity;
+    size_t capacity;
+    size_t count;
+    uint64_t expected;
+    int has_expected;
+    uint64_t pushed;
+    uint64_t dropped_duplicate;
+    uint64_t dropped_late;
+    uint64_t dropped_overflow;
+    uint64_t popped;
+} nova_audio_jitter_buffer;
+
+int nova_audio_jitter_init(nova_audio_jitter_buffer *buffer, uint64_t *storage,
+                           size_t storage_capacity, size_t capacity_packets);
+/* 1 buffered, 0 + invalid_audio_packet / audio_packet_late /
+ * audio_packet_duplicate / audio_jitter_overflow. */
+int nova_audio_jitter_push(nova_audio_jitter_buffer *buffer, uint64_t seq,
+                           const char **reason_out);
+/* 1 + seq out when the next expected packet is buffered, else 0. */
+int nova_audio_jitter_pop(nova_audio_jitter_buffer *buffer, uint64_t *seq_out);
+/* Abandon the missing expected packet(s) up to the lowest buffered;
+ * returns how many were skipped (host's explicit decision). */
+uint64_t nova_audio_jitter_skip_gap(nova_audio_jitter_buffer *buffer);
+
 /* ---- Nova Security Engine kernel steps (v0.3.0) ---- */
 
 typedef struct {
@@ -136,7 +252,7 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
  * error by the caller, never as clean. */
 int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
-/* ---- Handshake / capability negotiation (v0.3.9; handshake v0.3.2,
+/* ---- Handshake / capability negotiation (v0.3.10; handshake v0.3.2,
  * optional capabilities v0.3.3) ----
  * Mirror of src/handshake.ts (identical TS/Go/Rust/C semantics, pinned
  * by conformance/vectors.json). A host negotiates before trusting a
@@ -189,13 +305,13 @@ int nova_negotiate_handshake_ex(const char *min_version,
                                 size_t unavailable_cap,
                                 size_t *unavailable_count_out);
 
-/* Exact-pin verification (v0.3.9): 1 only when expected_version is the
+/* Exact-pin verification (v0.3.10): 1 only when expected_version is the
  * canonical "MAJOR.MINOR.PATCH" string of exactly this engine. The
  * handshake proves "at least the minimum"; hosts pin exact versions,
  * so a newer-but-unpinned copy refuses just like a stale one.
  * reason_out (may be NULL) receives "ok", "invalid_pin_request"
  * (NULL, range, "v" prefix, partial, whitespace, non-canonical
- * "00.3.9") or "pin_mismatch" (canonical, but not this engine) --
+ * "00.3.10") or "pin_mismatch" (canonical, but not this engine) --
  * identical to TS verifyExactPin / Go VerifyExactPin / Rust
  * verify_exact_pin, pinned by conformance exactPin cases. */
 int nova_verify_exact_pin(const char *expected_version,

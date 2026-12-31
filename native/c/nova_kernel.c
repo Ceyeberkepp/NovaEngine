@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.3.9"; }
+const char *nova_kernel_version(void) { return "0.3.10"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -396,12 +396,279 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
     return max_bytes >= 1 && max_bytes <= NOVA_MAX_CLIPBOARD_BYTES;
 }
 
+
+/* ---- Clipboard sync core + audio PCM pipeline (v0.3.11 C parity) ----
+ * Mirror of src/media.ts (v0.3.8) / native/go/media.go /
+ * native/rust/src/media.rs (v0.3.10). Caller-owned state, no allocation.
+ * NOT an OS clipboard, microphone capture, or Opus encoder. */
+
+static void nova_reason(const char **reason_out, const char *reason) {
+    if (reason_out) *reason_out = reason;
+}
+
+uint32_t nova_clipboard_text_hash(const unsigned char *data, size_t len,
+                                  char *out_hex) {
+    uint32_t hash = 0x811c9dc5u;
+    if (data) {
+        for (size_t i = 0; i < len; i++) {
+            hash ^= data[i];
+            hash *= 0x01000193u;
+        }
+    }
+    if (out_hex) {
+        static const char hex[] = "0123456789abcdef";
+        uint32_t rest = hash;
+        for (int i = 7; i >= 0; i--) {
+            out_hex[i] = hex[rest & 0xfu];
+            rest >>= 4;
+        }
+        out_hex[8] = '\0';
+    }
+    return hash;
+}
+
+static int nova_clipboard_direction_allows(int direction, int from_origin) {
+    if (direction == 2) return 1;
+    if (direction == 0) return from_origin == 0;
+    if (direction == 1) return from_origin == 1;
+    return 0;
+}
+
+int nova_clipboard_sync_init(nova_clipboard_sync *sync, int consent,
+                             int direction, int max_bytes, int local_origin,
+                             const char **reason_out) {
+    if (!sync || !nova_validate_clipboard_request(consent, direction, max_bytes)
+        || (local_origin != 0 && local_origin != 1)) {
+        nova_reason(reason_out, "invalid_clipboard_request");
+        return 0;
+    }
+    memset(sync, 0, sizeof(*sync));
+    sync->direction = direction;
+    sync->local_origin = local_origin;
+    sync->max_bytes = max_bytes;
+    sync->initialized = 1;
+    nova_reason(reason_out, "ok");
+    return 1;
+}
+
+int nova_clipboard_offer_local(nova_clipboard_sync *sync,
+                               const unsigned char *text, size_t len,
+                               uint64_t *seq_out, char *hash_hex_out,
+                               const char **reason_out) {
+    if (!sync || !sync->initialized || (!text && len > 0)) {
+        nova_reason(reason_out, "invalid_clipboard_text");
+        return 0;
+    }
+    if (!nova_clipboard_direction_allows(sync->direction, sync->local_origin)) {
+        nova_reason(reason_out, "clipboard_direction_denied");
+        return 0;
+    }
+    if (len > (size_t)sync->max_bytes) {
+        nova_reason(reason_out, "clipboard_too_large");
+        return 0;
+    }
+    uint32_t hash = nova_clipboard_text_hash(text, len, hash_hex_out);
+    if (sync->has_last_hash && hash == sync->last_hash) {
+        nova_reason(reason_out, "clipboard_unchanged");
+        return 0;
+    }
+    sync->seq += 1;
+    sync->last_hash = hash;
+    sync->has_last_hash = 1;
+    if (seq_out) *seq_out = sync->seq;
+    nova_reason(reason_out, "ok");
+    return 1;
+}
+
+int nova_clipboard_accept_remote(nova_clipboard_sync *sync, int origin,
+                                 uint64_t seq, const unsigned char *text,
+                                 size_t len, size_t byte_length,
+                                 const char *hash_hex,
+                                 const char **reason_out) {
+    if (!sync || !sync->initialized || seq < 1
+        || (origin != 0 && origin != 1) || (!text && len > 0) || !hash_hex) {
+        nova_reason(reason_out, "invalid_clipboard_message");
+        return 0;
+    }
+    if (origin == sync->local_origin) {
+        nova_reason(reason_out, "clipboard_wrong_origin");
+        return 0;
+    }
+    if (!nova_clipboard_direction_allows(sync->direction, origin)) {
+        nova_reason(reason_out, "clipboard_direction_denied");
+        return 0;
+    }
+    if (len > (size_t)sync->max_bytes || byte_length != len) {
+        nova_reason(reason_out, "clipboard_too_large");
+        return 0;
+    }
+    char computed[9];
+    uint32_t hash = nova_clipboard_text_hash(text, len, computed);
+    if (strcmp(hash_hex, computed) != 0) {
+        nova_reason(reason_out, "clipboard_hash_mismatch");
+        return 0;
+    }
+    if (seq <= sync->last_remote_seq) {
+        nova_reason(reason_out, "clipboard_stale");
+        return 0;
+    }
+    sync->last_remote_seq = seq;
+    if (sync->has_last_hash && hash == sync->last_hash) {
+        nova_reason(reason_out, "clipboard_echo");
+        return 0;
+    }
+    sync->last_hash = hash;
+    sync->has_last_hash = 1;
+    nova_reason(reason_out, "ok");
+    return 1;
+}
+
+size_t nova_expected_pcm_bytes(int sample_rate_hz, int channels, int frame_ms) {
+    if (frame_ms != 10 && frame_ms != 20 && frame_ms != 40 && frame_ms != 60)
+        return 0;
+    if (channels != 1 && channels != 2) return 0;
+    if (sample_rate_hz <= 0) return 0;
+    int64_t samples_x1000 = (int64_t)sample_rate_hz * frame_ms;
+    if (samples_x1000 % 1000 != 0 || samples_x1000 == 0) return 0;
+    return (size_t)(samples_x1000 / 1000) * (size_t)channels * 2u;
+}
+
+int nova_audio_packetizer_init(nova_audio_packetizer *packetizer, int consent,
+                               int direction, int sample_rate_hz, int channels,
+                               int max_bitrate_kbps, const char **reason_out) {
+    if (!packetizer
+        || !nova_validate_audio_request(consent, direction, sample_rate_hz,
+                                        channels, max_bitrate_kbps)) {
+        nova_reason(reason_out, "invalid_audio_request");
+        return 0;
+    }
+    memset(packetizer, 0, sizeof(*packetizer));
+    packetizer->sample_rate_hz = sample_rate_hz;
+    packetizer->channels = channels;
+    packetizer->initialized = 1;
+    nova_reason(reason_out, "ok");
+    return 1;
+}
+
+int nova_audio_packetizer_push(nova_audio_packetizer *packetizer,
+                               const unsigned char *pcm, size_t len,
+                               int frame_ms, int64_t timestamp_ms,
+                               nova_audio_packet *packet_out,
+                               const char **reason_out) {
+    if (!packetizer || !packetizer->initialized || !pcm || timestamp_ms < 0
+        || len != nova_expected_pcm_bytes(packetizer->sample_rate_hz,
+                                           packetizer->channels, frame_ms)
+        || len == 0) {
+        nova_reason(reason_out, "invalid_audio_frame");
+        return 0;
+    }
+    double sum_squares = 0.0;
+    double peak = 0.0;
+    size_t samples = len / 2;
+    for (size_t i = 0; i + 1 < len; i += 2) {
+        int v = (int)pcm[i] | ((int)pcm[i + 1] << 8);
+        if (v >= 0x8000) v -= 0x10000;
+        double normalized = v / 32768.0;
+        sum_squares += normalized * normalized;
+        double magnitude = fabs(normalized);
+        if (magnitude > peak) peak = magnitude;
+    }
+    double rms = sqrt(sum_squares / (double)samples);
+    double rms_dbfs = rms > 0.0 ? 20.0 * log10(rms) : -INFINITY;
+    packetizer->seq += 1;
+    if (packet_out) {
+        memset(packet_out, 0, sizeof(*packet_out));
+        packet_out->seq = packetizer->seq;
+        packet_out->timestamp_ms = timestamp_ms;
+        packet_out->frame_ms = frame_ms;
+        packet_out->sample_rate_hz = packetizer->sample_rate_hz;
+        packet_out->channels = packetizer->channels;
+        packet_out->encoded = 0; /* raw PCM, NOT Opus */
+        packet_out->rms_dbfs = rms_dbfs;
+        packet_out->peak = peak;
+        packet_out->silence = rms_dbfs < -60.0;
+    }
+    nova_reason(reason_out, "ok");
+    return 1;
+}
+
+int nova_audio_jitter_init(nova_audio_jitter_buffer *buffer, uint64_t *storage,
+                           size_t storage_capacity, size_t capacity_packets) {
+    if (!buffer || !storage || storage_capacity == 0) return 0;
+    memset(buffer, 0, sizeof(*buffer));
+    buffer->seqs = storage;
+    buffer->storage_capacity = storage_capacity;
+    size_t capacity = capacity_packets > 0 && capacity_packets <= 1000
+        ? capacity_packets : 50;
+    if (capacity > storage_capacity) capacity = storage_capacity;
+    buffer->capacity = capacity;
+    return 1;
+}
+
+int nova_audio_jitter_push(nova_audio_jitter_buffer *buffer, uint64_t seq,
+                           const char **reason_out) {
+    if (!buffer || !buffer->seqs || seq < 1) {
+        nova_reason(reason_out, "invalid_audio_packet");
+        return 0;
+    }
+    if (buffer->has_expected && seq < buffer->expected) {
+        buffer->dropped_late += 1;
+        nova_reason(reason_out, "audio_packet_late");
+        return 0;
+    }
+    for (size_t i = 0; i < buffer->count; i++) {
+        if (buffer->seqs[i] == seq) {
+            buffer->dropped_duplicate += 1;
+            nova_reason(reason_out, "audio_packet_duplicate");
+            return 0;
+        }
+    }
+    if (buffer->count >= buffer->capacity) {
+        buffer->dropped_overflow += 1;
+        nova_reason(reason_out, "audio_jitter_overflow");
+        return 0;
+    }
+    if (!buffer->has_expected) {
+        buffer->expected = seq;
+        buffer->has_expected = 1;
+    }
+    buffer->seqs[buffer->count++] = seq;
+    buffer->pushed += 1;
+    nova_reason(reason_out, "ok");
+    return 1;
+}
+
+int nova_audio_jitter_pop(nova_audio_jitter_buffer *buffer, uint64_t *seq_out) {
+    if (!buffer || !buffer->has_expected) return 0;
+    for (size_t i = 0; i < buffer->count; i++) {
+        if (buffer->seqs[i] == buffer->expected) {
+            if (seq_out) *seq_out = buffer->expected;
+            buffer->seqs[i] = buffer->seqs[buffer->count - 1];
+            buffer->count -= 1;
+            buffer->expected += 1;
+            buffer->popped += 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+uint64_t nova_audio_jitter_skip_gap(nova_audio_jitter_buffer *buffer) {
+    if (!buffer || !buffer->has_expected || buffer->count == 0) return 0;
+    uint64_t lowest = buffer->seqs[0];
+    for (size_t i = 1; i < buffer->count; i++)
+        if (buffer->seqs[i] < lowest) lowest = buffer->seqs[i];
+    uint64_t skipped = lowest > buffer->expected ? lowest - buffer->expected : 0;
+    buffer->expected = lowest;
+    return skipped;
+}
+
 int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     if (max_bytes == 0) max_bytes = NOVA_MAX_SCAN_BYTES;
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.9) ----
+/* ---- Handshake / capability negotiation (v0.3.10) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -596,7 +863,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.9" parses but is not an exact pin.
+    /* Canonical form only: "00.3.10" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {
