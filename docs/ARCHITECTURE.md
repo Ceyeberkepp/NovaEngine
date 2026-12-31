@@ -64,7 +64,7 @@ Per-app deployment patterns are in `docs/ROLLOUT.md`.
 
 Semver. `0.x`: minor = new primitives/features, patch = fixes; breaking
 interface changes bump minor and are called out in `CHANGELOG.md` with the
-adapter migration. Hosts pin exact versions (`"@cyverax/nova-engine": "0.3.11"`,
+adapter migration. Hosts pin exact versions (`"@cyverax/nova-engine": "0.3.12"`,
 no `^`) until 1.0. Each release: tag `vX.Y.Z`, changelog entry, benchmark run
 recorded. Distribution until a private registry exists: vendored tarball /
 git dependency on the private repo — host installers must keep working

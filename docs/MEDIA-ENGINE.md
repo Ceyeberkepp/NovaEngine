@@ -1,4 +1,4 @@
-# Nova Media Engine (Nova Engine module, v0.3.11)
+# Nova Media Engine (Nova Engine module, v0.3.12)
 
 Gustavo's direction (2026-12-29): build the media engine from scratch,
 all of it; reuse the building blocks from Nexus Workspace/NovaNexus media
@@ -32,7 +32,7 @@ consent/audit wrap every stage (host session helper + server audit)
   overwritten+counted).
 - **Adaptive bitrate**: AIMD controller driven by RTCP/RTCStats loss
   fraction (`lossFractionFromStats` TS/Go/Rust, C
-  `nova_loss_fraction_from_stats` since v0.3.11 — measured counters
+  `nova_loss_fraction_from_stats` since v0.3.12 — measured counters
   only, reset-safe; loss math only, audio/clipboard still false),
   bounded 300–8000 kbps, cooldown-damped; material change (>20%) signals
   the host to restart the encoder at the new target.

@@ -3,10 +3,11 @@
 
 #include <ctype.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.3.11"; }
+const char *nova_kernel_version(void) { return "0.3.12"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -413,7 +414,7 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
 }
 
 
-/* ---- Clipboard sync core + audio PCM pipeline (v0.3.11 C parity) ----
+/* ---- Clipboard sync core + audio PCM pipeline (v0.3.12 C parity) ----
  * Mirror of src/media.ts (v0.3.8) / native/go/media.go /
  * native/rust/src/media.rs (v0.3.9). Caller-owned state, no allocation.
  * NOT an OS clipboard, microphone capture, or Opus encoder. */
@@ -684,7 +685,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.11) ----
+/* ---- Handshake / capability negotiation (v0.3.12) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -879,7 +880,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.11" parses but is not an exact pin.
+    /* Canonical form only: "00.3.12" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {
@@ -897,5 +898,115 @@ int nova_verify_exact_pin(const char *expected_version,
         return 0;
     }
     nova_copy_reason(reason_out, reason_out_cap, "ok");
+    return 1;
+}
+
+/* ---- SHA-256 + audit-chain hash (v0.3.12) ---- */
+const char NOVA_AUDIT_GENESIS_HASH[65] =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
+typedef struct {
+    uint32_t state[8];
+    uint64_t bitlen;
+    unsigned char buf[64];
+    size_t buflen;
+} nova_sha256_ctx;
+
+static const uint32_t NOVA_SHA256_K[64] = {
+    0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+    0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+    0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+    0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+    0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+    0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+    0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+    0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
+};
+#define NOVA_ROTR(x,n) (((x) >> (n)) | ((x) << (32 - (n))))
+static void nova_sha256_block(nova_sha256_ctx *ctx, const unsigned char *p) {
+    uint32_t w[64];
+    for (int i = 0; i < 16; i++)
+        w[i] = ((uint32_t)p[i*4] << 24) | ((uint32_t)p[i*4+1] << 16) |
+               ((uint32_t)p[i*4+2] << 8) | (uint32_t)p[i*4+3];
+    for (int i = 16; i < 64; i++) {
+        uint32_t s0 = NOVA_ROTR(w[i-15],7) ^ NOVA_ROTR(w[i-15],18) ^ (w[i-15] >> 3);
+        uint32_t s1 = NOVA_ROTR(w[i-2],17) ^ NOVA_ROTR(w[i-2],19) ^ (w[i-2] >> 10);
+        w[i] = w[i-16] + s0 + w[i-7] + s1;
+    }
+    uint32_t a=ctx->state[0],b=ctx->state[1],cc=ctx->state[2],d=ctx->state[3];
+    uint32_t e=ctx->state[4],f=ctx->state[5],g=ctx->state[6],hh=ctx->state[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t S1 = NOVA_ROTR(e,6) ^ NOVA_ROTR(e,11) ^ NOVA_ROTR(e,25);
+        uint32_t ch = (e & f) ^ (~e & g);
+        uint32_t t1 = hh + S1 + ch + NOVA_SHA256_K[i] + w[i];
+        uint32_t S0 = NOVA_ROTR(a,2) ^ NOVA_ROTR(a,13) ^ NOVA_ROTR(a,22);
+        uint32_t maj = (a & b) ^ (a & cc) ^ (b & cc);
+        uint32_t t2 = S0 + maj;
+        hh=g; g=f; f=e; e=d+t1; d=cc; cc=b; b=a; a=t1+t2;
+    }
+    ctx->state[0]+=a; ctx->state[1]+=b; ctx->state[2]+=cc; ctx->state[3]+=d;
+    ctx->state[4]+=e; ctx->state[5]+=f; ctx->state[6]+=g; ctx->state[7]+=hh;
+}
+static void nova_sha256_init(nova_sha256_ctx *ctx) {
+    static const uint32_t h0[8] = {0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
+                                   0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u};
+    memcpy(ctx->state, h0, sizeof(h0));
+    ctx->bitlen = 0; ctx->buflen = 0;
+}
+static void nova_sha256_update(nova_sha256_ctx *ctx, const unsigned char *data, size_t len) {
+    ctx->bitlen += (uint64_t)len * 8u;
+    while (len > 0) {
+        size_t take = 64 - ctx->buflen;
+        if (take > len) take = len;
+        memcpy(ctx->buf + ctx->buflen, data, take);
+        ctx->buflen += take; data += take; len -= take;
+        if (ctx->buflen == 64) { nova_sha256_block(ctx, ctx->buf); ctx->buflen = 0; }
+    }
+}
+static void nova_sha256_final_hex(nova_sha256_ctx *ctx, char out[65]) {
+    uint64_t bits = ctx->bitlen;
+    unsigned char pad = 0x80;
+    /* Feed padding without touching bitlen accounting again. */
+    ctx->buf[ctx->buflen++] = pad;
+    if (ctx->buflen > 56) {
+        while (ctx->buflen < 64) ctx->buf[ctx->buflen++] = 0;
+        nova_sha256_block(ctx, ctx->buf);
+        ctx->buflen = 0;
+    }
+    while (ctx->buflen < 56) ctx->buf[ctx->buflen++] = 0;
+    for (int i = 7; i >= 0; i--) ctx->buf[ctx->buflen++] = (unsigned char)(bits >> (i * 8));
+    nova_sha256_block(ctx, ctx->buf);
+    static const char hexd[] = "0123456789abcdef";
+    for (int i = 0; i < 8; i++)
+        for (int j = 0; j < 8; j++)
+            out[i*8+j] = hexd[(ctx->state[i] >> (28 - j*4)) & 0xfu];
+    out[64] = '\0';
+}
+int nova_sha256_hex(const unsigned char *data, size_t len, char out[65]) {
+    if (!out || (!data && len > 0)) return 0;
+    nova_sha256_ctx ctx;
+    nova_sha256_init(&ctx);
+    if (len > 0) nova_sha256_update(&ctx, data, len);
+    nova_sha256_final_hex(&ctx, out);
+    return 1;
+}
+int nova_audit_entry_hash(int64_t seq, int64_t ts_ms, const char *actor,
+                          const char *action, const char *details,
+                          const char *prev_hash, char out[65]) {
+    if (!out || !actor || !action || !details || !prev_hash) return 0;
+    char nums[64];
+    int n = snprintf(nums, sizeof(nums), "|%lld|%lld|",
+                     (long long)seq, (long long)ts_ms);
+    if (n < 0 || (size_t)n >= sizeof(nums)) return 0;
+    nova_sha256_ctx ctx;
+    nova_sha256_init(&ctx);
+    nova_sha256_update(&ctx, (const unsigned char *)prev_hash, strlen(prev_hash));
+    nova_sha256_update(&ctx, (const unsigned char *)nums, (size_t)n);
+    nova_sha256_update(&ctx, (const unsigned char *)actor, strlen(actor));
+    nova_sha256_update(&ctx, (const unsigned char *)"|", 1);
+    nova_sha256_update(&ctx, (const unsigned char *)action, strlen(action));
+    nova_sha256_update(&ctx, (const unsigned char *)"|", 1);
+    nova_sha256_update(&ctx, (const unsigned char *)details, strlen(details));
+    nova_sha256_final_hex(&ctx, out);
     return 1;
 }

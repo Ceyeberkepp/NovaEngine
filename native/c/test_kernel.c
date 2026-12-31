@@ -31,12 +31,13 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.11) ----
+/* ---- Cross-language conformance (v0.3.12) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
- * C kernel has no SHA-256 step, so auditChain is skipped here
- * (asserted in TS/Go/Rust); lossFraction is asserted here since
- * v0.3.11 (nova_loss_fraction_from_stats); every kernel
+ * auditChain is asserted here since v0.3.12 (C SHA-256 +
+ * nova_audit_entry_hash, same vector as TS/Go/Rust); lossFraction
+ * is asserted here since
+ * v0.3.12 (nova_loss_fraction_from_stats); every kernel
  * step C implements is asserted. Minimal sequential reader: keys are
  * consumed in fixture order. */
 static const char *conf_cur;
@@ -314,7 +315,7 @@ static void run_conformance(void) {
         CHECK(strcmp(reason, "unknown_optional_capability") == 0);
     }
 
-    /* Exact-pin vectors (v0.3.11), one object at a time. A null
+    /* Exact-pin vectors (v0.3.12), one object at a time. A null
      * expected maps to NULL, which must refuse invalid_pin_request. */
     if (!conf_section("exactPin")) return;
     section_end = conf_section_end();
@@ -378,7 +379,7 @@ static void run_conformance(void) {
     CHECK(nova_scale_bgra(frame, 2, 2, scaled, 1, 1) == 0);
     for (int i = 0; i < 4; i++) CHECK(scaled[i] == (unsigned char)expected[i]);
 
-    /* Loss-fraction vectors (v0.3.11): expected null = empty interval
+    /* Loss-fraction vectors (v0.3.12): expected null = empty interval
      * or counter reset, which must refuse (0) and write nothing. */
     if (!conf_section("lossFraction")) return;
     section_end = conf_section_end();
@@ -466,7 +467,42 @@ static void run_conformance(void) {
     }
     CHECK(lockout_steps >= 5);
 
-    /* Scanner bounds + pattern (auditChain skipped: no C SHA-256). */
+    /* Audit-chain vector (v0.3.12): C SHA-256 parity with TS/Go/Rust. */
+    if (!conf_section("auditChain")) return;
+    {
+        const char *audit = conf_cur;
+        char actor[64], action[64], details[128], prev[80], want[80], got[65];
+        conf_cur = audit; CHECK(conf_string("actor", actor, sizeof(actor)) == 1);
+        conf_cur = audit; CHECK(conf_string("action", action, sizeof(action)) == 1);
+        conf_cur = audit; CHECK(conf_string("details", details, sizeof(details)) == 1);
+        conf_cur = audit; CHECK(conf_string("prevHash", prev, sizeof(prev)) == 1);
+        conf_cur = audit; CHECK(conf_string("expectedHash", want, sizeof(want)) == 1);
+        conf_cur = audit; long long seq = conf_int("seq");
+        conf_cur = audit; long long ts = conf_int("tsMs");
+        CHECK(strcmp(prev, NOVA_AUDIT_GENESIS_HASH) == 0);
+        CHECK(nova_audit_entry_hash(seq, ts, actor, action, details, prev, got) == 1);
+        CHECK(strcmp(got, want) == 0);
+        /* Tamper changes the hash; NULL refuses and writes nothing. */
+        char got2[65];
+        CHECK(nova_audit_entry_hash(seq, ts, actor, action, "device-02", prev, got2) == 1);
+        CHECK(strcmp(got2, want) != 0);
+        strcpy(got2, "sentinel");
+        CHECK(nova_audit_entry_hash(seq, ts, NULL, action, details, prev, got2) == 0);
+        CHECK(strcmp(got2, "sentinel") == 0);
+        CHECK(nova_audit_entry_hash(seq, ts, actor, action, details, prev, NULL) == 0);
+        /* SHA-256 known answers: empty, "abc", 56-byte padding edge. */
+        char hex[65];
+        CHECK(nova_sha256_hex(NULL, 0, hex) == 1);
+        CHECK(strcmp(hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") == 0);
+        CHECK(nova_sha256_hex((const unsigned char *)"abc", 3, hex) == 1);
+        CHECK(strcmp(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") == 0);
+        CHECK(nova_sha256_hex((const unsigned char *)"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56, hex) == 1);
+        CHECK(strcmp(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") == 0);
+        CHECK(nova_sha256_hex(NULL, 3, hex) == 0);
+        CHECK(nova_sha256_hex((const unsigned char *)"abc", 3, NULL) == 0);
+    }
+
+    /* Scanner bounds + pattern. */
     if (!conf_section("scannerBounds")) return;
     const char *bounds_section = conf_cur;
     conf_cur = bounds_section;
@@ -571,7 +607,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.11") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.12") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */
@@ -645,7 +681,7 @@ static int run_tests(void) {
     CHECK(nova_scan_size_ok(NOVA_MAX_SCAN_BYTES + 1, 0) == 0);
     CHECK(nova_scan_size_ok(5, 4) == 0);
 
-    /* Clipboard sync core + audio PCM pipeline (v0.3.11 C parity;
+    /* Clipboard sync core + audio PCM pipeline (v0.3.12 C parity;
      * mirrors the Rust parity tests; capabilities stay false -- the
      * handshake conformance below still refuses media.audio/clipboard). */
     {

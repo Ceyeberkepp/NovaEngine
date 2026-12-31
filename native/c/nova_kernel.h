@@ -96,7 +96,7 @@ int nova_scale_bgra(const unsigned char *src, int src_w, int src_h,
 int nova_aimd_next_kbps(int target_kbps, double loss, int min_kbps, int max_kbps);
 
 /* Interval loss fraction from cumulative RTCStats/RTCP counters
- * (v0.3.11 C parity; TS lossFractionFromStats / Go
+ * (v0.3.12 C parity; TS lossFractionFromStats / Go
  * LossFractionFromStats / Rust loss_fraction_from_stats). Measured
  * counters only, never invented numbers: returns 1 and writes
  * lost/(received+lost) for the interval to *loss_out, or 0 (writing
@@ -117,7 +117,7 @@ int nova_validate_audio_request(int consent, int direction, int sample_rate_hz,
                                 int channels, int max_bitrate_kbps);
 int nova_validate_clipboard_request(int consent, int direction, int max_bytes);
 
-/* Clipboard sync core + audio PCM pipeline (v0.3.11 C parity; TS/Go
+/* Clipboard sync core + audio PCM pipeline (v0.3.12 C parity; TS/Go
  * v0.3.8, Rust v0.3.9). Real sync/packet logic, caller-owned state, no
  * allocation. This does NOT read/write an OS clipboard, capture a
  * microphone, or encode Opus -- host/platform pieces, still not
@@ -265,7 +265,7 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
  * error by the caller, never as clean. */
 int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
-/* ---- Handshake / capability negotiation (v0.3.11; handshake v0.3.2,
+/* ---- Handshake / capability negotiation (v0.3.12; handshake v0.3.2,
  * optional capabilities v0.3.3) ----
  * Mirror of src/handshake.ts (identical TS/Go/Rust/C semantics, pinned
  * by conformance/vectors.json). A host negotiates before trusting a
@@ -318,17 +318,41 @@ int nova_negotiate_handshake_ex(const char *min_version,
                                 size_t unavailable_cap,
                                 size_t *unavailable_count_out);
 
-/* Exact-pin verification (v0.3.11): 1 only when expected_version is the
+/* Exact-pin verification (v0.3.12): 1 only when expected_version is the
  * canonical "MAJOR.MINOR.PATCH" string of exactly this engine. The
  * handshake proves "at least the minimum"; hosts pin exact versions,
  * so a newer-but-unpinned copy refuses just like a stale one.
  * reason_out (may be NULL) receives "ok", "invalid_pin_request"
  * (NULL, range, "v" prefix, partial, whitespace, non-canonical
- * "00.3.11") or "pin_mismatch" (canonical, but not this engine) --
+ * "00.3.12") or "pin_mismatch" (canonical, but not this engine) --
  * identical to TS verifyExactPin / Go VerifyExactPin / Rust
  * verify_exact_pin, pinned by conformance exactPin cases. */
 int nova_verify_exact_pin(const char *expected_version,
                           char *reason_out, size_t reason_out_cap);
+
+/* ---- SHA-256 + audit-chain hash (v0.3.12) ----
+ * The last conformance step the C kernel lacked: auditChain was
+ * asserted in TS/Go/Rust only because C had no SHA-256. Semantics
+ * mirror TS auditEntryHash / Go AuditEntryHash / Rust
+ * audit_entry_hash exactly: SHA-256 hex of
+ * "prevHash|seq|tsMs|actor|action|details" (UTF-8). No allocation;
+ * caller owns the 65-byte hex output (64 hex + NUL). */
+#define NOVA_SHA256_HEX_LEN 64
+/* SHA-256 of data[0..len) as lowercase hex. data may be NULL only
+ * when len is 0. Returns 1 on success, 0 on NULL out / NULL data
+ * with non-zero len (nothing written). */
+int nova_sha256_hex(const unsigned char *data, size_t len, char out[65]);
+/* Audit entry hash. prev_hash/actor/action/details must be non-NULL
+ * (empty strings allowed, matching TS String() coercion of "");
+ * seq/ts_ms are formatted as plain decimal, same as TS/Go/Rust.
+ * Returns 1 on success, 0 on any NULL (nothing written). Details
+ * must already be secret-redacted by the caller, exactly as the
+ * TS AuditHashChain redacts before hashing. */
+int nova_audit_entry_hash(int64_t seq, int64_t ts_ms, const char *actor,
+                          const char *action, const char *details,
+                          const char *prev_hash, char out[65]);
+/* Genesis prev-hash: 64 zeros, same as AUDIT_GENESIS_HASH. */
+extern const char NOVA_AUDIT_GENESIS_HASH[65];
 
 const char *nova_kernel_version(void);
 
