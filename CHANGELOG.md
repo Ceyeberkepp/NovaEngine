@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.12 — 2026-12-31
+C parity for SHA-256 + the audit-chain entry hash — the last
+conformance step the C kernel lacked (auditChain was asserted in
+TS/Go/Rust only). Additive, API-stable. Nexus Workspace/NovaNexus
+remains excluded/untouched. Apps re-pin to 0.3.12 in the established
+order (NexusRMM media first); a host still on an older exact pin
+refuses this copy at startup, by design.
+
+- C `nova_sha256_hex` + `nova_audit_entry_hash` +
+  `NOVA_AUDIT_GENESIS_HASH` (`native/c/nova_kernel.{c,h}`):
+  allocation-free FIPS 180-4 SHA-256 (streaming ctx internally, so
+  audit fields of any length hash without a joined buffer), entry
+  hash identical to TS `auditEntryHash` / Go `AuditEntryHash` /
+  Rust `audit_entry_hash` (`prevHash|seq|tsMs|actor|action|details`).
+  NULL inputs refuse (0, nothing written); details must arrive
+  already secret-redacted, same contract as the TS chain. The
+  shared auditChain conformance vector is now asserted in all four
+  suites, plus SHA-256 known answers (empty / "abc" / 56-byte
+  padding edge) and tamper/NULL cases in the C kernel tests.
+- Honest limits unchanged: this is hash math only. OS clipboard
+  read/write, microphone/loopback capture and Opus encode are
+  host/platform pieces, still NOT implemented — capability
+  reporting stays audio/clipboard false and the handshake keeps
+  `media.audio`/`media.clipboard` in notImplemented. Capture
+  UNVERIFIED on a real machine, hardware-encode not implemented,
+  native not bound into Node hosts, apps not re-pinned, not full
+  production. No tag/release object yet (Go submodule needs a
+  `native/go/v0.3.12` subdirectory tag for a semver require) — pin
+  by exact version + merge commit.
+
 ## 0.3.11 — 2026-12-31
 C parity for the RTCStats/RTCP loss-fraction math — the last media
 step the C kernel lacked (TS/Go/Rust already had it). Additive,

@@ -1,6 +1,6 @@
-# Nova Engine pin manifest — v0.3.11
+# Nova Engine pin manifest — v0.3.12
 
-How every Cyverax Nova app re-pins to Nova Engine 0.3.11 safely, one app
+How every Cyverax Nova app re-pins to Nova Engine 0.3.12 safely, one app
 at a time. **Nexus Workspace / NovaNexus is excluded and untouched** —
 it has its own engine; its media blocks are the patterns this engine
 reuses, nothing more. Proprietary, not open source; the repository is
@@ -10,28 +10,28 @@ public by Gustavo's choice, license text only (`LICENSE`).
 
 | Language | Exact pin |
 |---|---|
-| TypeScript | `"@cyverax/nova-engine": "0.3.11"` — exact, no `^`/`~`, through the host's one adapter module |
-| Go | Vendored copy of `native/go/*.go` (not `*_test.go`) at the exact v0.3.11 merge commit, with `nova-engine 0.3.11 <commit>` recorded beside it — **or** a module require on `github.com/Ceyeberkepp/NovaEngine/native/go`, which needs the subdirectory tag `native/go/v0.3.11` for a semver require (a plain repo tag `v0.3.11` does not version the submodule); until that tag exists use the commit pseudo-version and verify with `go mod download`. Never write `v0.3.11` in `go.mod` and assume it resolves |
-| Rust | Crate `native/rust` by git rev / path at the same merge commit (`version = "0.3.11"` in its `Cargo.toml`) |
+| TypeScript | `"@cyverax/nova-engine": "0.3.12"` — exact, no `^`/`~`, through the host's one adapter module |
+| Go | Vendored copy of `native/go/*.go` (not `*_test.go`) at the exact v0.3.12 merge commit, with `nova-engine 0.3.12 <commit>` recorded beside it — **or** a module require on `github.com/Ceyeberkepp/NovaEngine/native/go`, which needs the subdirectory tag `native/go/v0.3.12` for a semver require (a plain repo tag `v0.3.12` does not version the submodule); until that tag exists use the commit pseudo-version and verify with `go mod download`. Never write `v0.3.12` in `go.mod` and assume it resolves |
+| Rust | Crate `native/rust` by git rev / path at the same merge commit (`version = "0.3.12"` in its `Cargo.toml`) |
 | C | Vendor `native/c/nova_kernel.{c,h}` at the same merge commit |
 
 The merge commit cannot be recorded inside the tree it identifies, so
-each host records `nova-engine 0.3.11 <merge-commit>` beside its pin at
+each host records `nova-engine 0.3.12 <merge-commit>` beside its pin at
 re-pin time and verifies the vendored sources against the checksums
 below. No tag/release object exists yet (the GitHub connector has no
 tag tool) — pin by exact version string + commit, never by release
-asset, and never advertise 0.3.11 in a host before its pin resolves and
+asset, and never advertise 0.3.12 in a host before its pin resolves and
 its suite passes. Installers never fetch the engine at install time;
 it ships inside each host build.
 
-## Machine-readable manifest (v0.3.11)
+## Machine-readable manifest (v0.3.12)
 
 `pin-manifest.json` at the repo root is this contract as data
 (schemaVersion 1): `engineVersion`, `excluded` (Nexus Workspace /
 NovaNexus), `notImplementedCapabilities`, `apps[]` in re-pin order —
 each `{consumer, app, language, order, pin, handshakeMinVersion,
 requiredCapabilities, optionalCapabilities, status}` with the exact
-0.3.11 pin, audio/clipboard **optional-only, never required**, and an
+0.3.12 pin, audio/clipboard **optional-only, never required**, and an
 honest status (`not-repinned`; NovaMDM `not-bound`; `re-pinned` is
 refused without the host `pinCommit` proving it) — plus
 `sourceChecksums` (same file set as the table below; the manifest and
@@ -66,19 +66,19 @@ or excluded consumers refused. Conformance `repinReport` cases are
 asserted identically in TS and Go. Required capabilities are the planned handshake set per
 consumer — a host adapter narrows to what it actually uses, never
 widens, and never moves an optional not-implemented capability to
-required. **Apps are still not re-pinned to 0.3.11**; the order below
+required. **Apps are still not re-pinned to 0.3.12**; the order below
 stands, NexusRMM media swap first.
 
-## Exact pin first (v0.3.11)
+## Exact pin first (v0.3.12)
 
 The handshake proves "at least the minimum"; the pin is exact, so the
-adapter first verifies the loaded copy is exactly 0.3.11 —
-`verifyExactPin("0.3.11")` (TS) / `VerifyExactPin("0.3.11")` (Go) /
-`verify_exact_pin("0.3.11")` (Rust) / `nova_verify_exact_pin("0.3.11", …)`
+adapter first verifies the loaded copy is exactly 0.3.12 —
+`verifyExactPin("0.3.12")` (TS) / `VerifyExactPin("0.3.12")` (Go) /
+`verify_exact_pin("0.3.12")` (Rust) / `nova_verify_exact_pin("0.3.12", …)`
 (C). A canonical version that is not this engine — stale **or**
-newer-but-unpinned — refuses with `pin_mismatch`; a range (`^0.3.11`),
+newer-but-unpinned — refuses with `pin_mismatch`; a range (`^0.3.12`),
 `v` prefix, partial version, whitespace, or non-canonical form
-(`00.3.11`) refuses with `invalid_pin_request`. Identical in all four
+(`00.3.12`) refuses with `invalid_pin_request`. Identical in all four
 languages, pinned by conformance `exactPin` cases (12) asserted in all
 four suites. Then the handshake below negotiates capabilities.
 
@@ -86,10 +86,10 @@ four suites. Then the handshake below negotiates capabilities.
 
 Before trusting the pin, the host adapter negotiates:
 
-- TypeScript: `negotiateHandshake({ minVersion: "0.3.11", requiredCapabilities: [...], optionalCapabilities: [...] })`
-- Go: `NegotiateHandshake(HandshakeRequest{MinVersion: "0.3.11", RequiredCapabilities: [...], OptionalCapabilities: [...]})`
-- Rust: `negotiate_handshake(&HandshakeRequest { min_version: Some("0.3.11".into()), required_capabilities: vec![...], optional_capabilities: vec![...] })`
-- C: `nova_negotiate_handshake_ex("0.3.11", required, count, optional, opt_count, reason, sizeof(reason), &offending, unavailable, cap, &unavailable_count)`
+- TypeScript: `negotiateHandshake({ minVersion: "0.3.12", requiredCapabilities: [...], optionalCapabilities: [...] })`
+- Go: `NegotiateHandshake(HandshakeRequest{MinVersion: "0.3.12", RequiredCapabilities: [...], OptionalCapabilities: [...]})`
+- Rust: `negotiate_handshake(&HandshakeRequest { min_version: Some("0.3.12".into()), required_capabilities: vec![...], optional_capabilities: vec![...] })`
+- C: `nova_negotiate_handshake_ex("0.3.12", required, count, optional, opt_count, reason, sizeof(reason), &offending, unavailable, cap, &unavailable_count)`
 
 Fail-closed reasons, identical in all four languages:
 `invalid_version_request`, `version_major_mismatch`, `engine_too_old`,
@@ -146,7 +146,7 @@ capture, transport, licensing enforcement (including NexusRMM's
 15-device lock, which is RMM's — not Horus's and not the engine's)
 stay the host's.
 
-## Source checksums (SHA-256, v0.3.11 tree)
+## Source checksums (SHA-256, v0.3.12 tree)
 
 Verify a vendored copy against these before trusting it. Test files,
 this manifest, and `pin-manifest.json` are excluded (a file cannot
@@ -157,31 +157,31 @@ re-assert parity locally. Same values as `sourceChecksums` in
 | File | SHA-256 |
 |---|---|
 | `LICENSE` | `28c0c13181b7faf2ca8f5aa32242c48f375805f47b4fcb7a0a607f8ec21bb2e0` |
-| `conformance/vectors.json` | `2a9925c9aac0d05bbabbbd6b49c34fbfdd2ade3894cc25dab0dc62f40bb3f5bb` |
-| `native/c/nova_kernel.c` | `987b1273455fb72f2e82d99cc3593ff6653bf3a36b0405665440f95abd038f99` |
-| `native/c/nova_kernel.h` | `f371575d2b9ac10e1f0dfdca3f970db3838946e73bb6f3921f750c0ca5f05e6d` |
-| `native/go/handshake.go` | `023fe08f980d9946e0652af25b24571c0274e061349b1b72f2d593c867e1028e` |
+| `conformance/vectors.json` | `1a02dda2afcf8e91a2084d83fff909b650f83fcd20bf4ff127fbb2b259b32a34` |
+| `native/c/nova_kernel.c` | `cf2333b6a1977735a720bde5e5c613aa1819f9652706bf0c942e20a808a5cbb4` |
+| `native/c/nova_kernel.h` | `128818801fb620a387d6908de11516888d0612e903aa87e0ec5a89f8ead5620b` |
+| `native/go/handshake.go` | `9033a557d552f5dead23f9fd6ab49548dbec6dbb850bc55780810b34de9e3410` |
 | `native/go/media.go` | `8e7cda2fd5dd244032765cb250cbe4e2c5565bbec7cac5d7e5ae5e0cdf5ac174` |
-| `native/go/nova.go` | `933eb4a05e9326ce15b2de3dfd6e37a88c7e357121c21baee0821b097209ac41` |
+| `native/go/nova.go` | `c7c57c245fcbbbd0d8dc7dca1ac2395068cdd326338cfba78bf943debaace5ea` |
 | `native/go/pin_manifest.go` | `754f3891b503955c1443713db38e91353699c0996ad0109d7fa0d047354c0623` |
 | `native/go/redact.go` | `692cb8b4584d0c6cca0072461f3adfaa1c83e7ffb53f744b8d8ee47292979946` |
 | `native/go/security_engine.go` | `1cd496f228fb7cf7aa82947ce5390b768aded18067b0464fca3aee6ac7f29187` |
-| `native/rust/Cargo.toml` | `c9cdcd839d920891260aaeecfeb7e697e5fb994944a09c50a3519cae9bbc640e` |
+| `native/rust/Cargo.toml` | `fa802af5bada1cf50d3336dc01d1da1fd60455e4a22b14195c221dbec9e36d3e` |
 | `native/rust/nova_engine_ffi.h` | `2a05a40f9f7471fc2357874824c2d37ff0e325f6e79dba21c360ddca7d27100d` |
 | `native/rust/src/bin/nova-bench.rs` | `0abd9677c6d8fd6d4a7ff5c7260199f1da2f2d8605a67133fe7fbc56bb663770` |
 | `native/rust/src/cache.rs` | `a65a0c5f02c2639c08b39a7e8454b89bb8f017168e87a316ddd22ab5f5c5a4ac` |
-| `native/rust/src/ffi.rs` | `72d6fd42a413f1078e14b1683d2d2961f60d782a02f820147dc56e6bfa0c85ad` |
-| `native/rust/src/handshake.rs` | `0cb2840270fd059abba9cb00b9d945b7de4e5801af0c3447a18bcccba2eb5dba` |
-| `native/rust/src/lib.rs` | `420080ef932389ce3cc71205b361d3a02298f4512e1d12c09610eeb2ed2faf6d` |
+| `native/rust/src/ffi.rs` | `953d4e31dc189c813d21f8d49169302a55fcef4d765b4b9417276588e970fc68` |
+| `native/rust/src/handshake.rs` | `83988c07d96e7e70cfd39be3faffc95a37c08908c2b4d2390ccae2bbd2c5e39f` |
+| `native/rust/src/lib.rs` | `2838613d651592773e0f0c1ba7d39b2fb2a883d3084b8c6c3f6b10652835af8a` |
 | `native/rust/src/media.rs` | `683fa8436f12c91a65908167f505930be65b09ef313a206f5394770c122f40d6` |
 | `native/rust/src/security.rs` | `9201d1d614fad68ad286e7367ff708b06a88a776b88e908ed83bbcd521208ba2` |
 | `native/rust/src/security_engine.rs` | `3a15d154da94f503697d52fa6f9be1e9c2d5f202b667b53565e161cedec40a3b` |
 | `native/rust/src/smart.rs` | `74d60a416a2afcd2ca9d3bff8dd577eb345aa60ee120df257a7a3d2257146708` |
-| `package.json` | `dad0307a6537053d6553974c0650381e301924d14604ba9033ad76b90b27aab6` |
+| `package.json` | `08d1358220c886572e23dacbd500a46fdc8818a0ec0286b0fe9c604cfacab9b0` |
 | `src/cache.ts` | `eea8e7acd5abea40e4f89da1222cf2ebaf7114540a3c76924fd24c8d2d749037` |
-| `src/handshake.ts` | `1236ba629adea4b4223efc44363eaeacd17578c94152d79c639e7611eb5b9d0a` |
+| `src/handshake.ts` | `46b79efe7d64b89f2e109261cd2a35bc23533f134b16c3385e8c85d23eb69555` |
 | `src/health.ts` | `daa5a8c749c16c95935488da80d91a6290513d1ca8a8e9c22b8628a67ffe9ae8` |
-| `src/index.ts` | `8daf04b76467e11578c4c3e7b2a5c6316354db473081d4c936efc98fb7501d6f` |
+| `src/index.ts` | `71622c2b1c3e2aea4e812d39d1709ebd2d8329ff09549fe3b7b7629e9362a084` |
 | `src/licensing.ts` | `b212f47ada1fecbea305ab3bd1eebb2ace957b489fa2375ad6a0bd090888a934` |
 | `src/media.ts` | `1bc59c1bae0fa8aab27083ad8f30b0fccf701c5565c3e25b721acefb202e3802` |
 | `src/metrics.ts` | `14ad847ab5a5ce0591537af9c5aa38591e61bb94b08e08191472595cbf039357` |
