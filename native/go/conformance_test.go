@@ -329,3 +329,24 @@ func TestConformanceExactPin(t *testing.T) {
 		}
 	}
 }
+
+func TestConformanceUpdateRollout(t *testing.T) {
+	if CompareVersions("0.10.0", "0.9.9") <= 0 {
+		t.Fatal("0.10.0 > 0.9.9")
+	}
+	if CompareVersions("v1.2.3", "1.2.3") != 0 || CompareVersions("1.0.0-beta", "1.0.0") != 0 {
+		t.Fatal("equal versions")
+	}
+	if CompareVersions("0.3.12", "0.3.13") >= 0 {
+		t.Fatal("0.3.12 < 0.3.13")
+	}
+	if RolloutBucket("i1", "app", "1.0.0") != 48 ||
+		RolloutBucket("install-1", "NexusRMM", "0.1.67") != 4 ||
+		RolloutBucket("install-42", "HorusSupport", "0.50.0") != 41 {
+		t.Fatal("rollout buckets")
+	}
+	if InRollout("i1", "app", "1.0.0", 48) || !InRollout("i1", "app", "1.0.0", 49) ||
+		InRollout("i1", "app", "1.0.0", 0) || !InRollout("i1", "app", "1.0.0", 100) {
+		t.Fatal("inRollout gates")
+	}
+}

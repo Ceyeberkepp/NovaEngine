@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.13 — 2026-12-31
+Go/Rust/C parity for the signed-update version + staged-rollout gates
+(TS `compareVersions`/`inRollout` in `src/updates.ts` were TS-only, so a
+Go/Rust/C host could not agree with the console on whether an install is
+inside a rollout). Additive, API-stable. Nexus Workspace/NovaNexus
+remains excluded/untouched. Apps re-pin to 0.3.13 in the established
+order (NexusRMM media first); a host still on an older exact pin
+refuses this copy at startup, by design.
+
+- Go `CompareVersions`/`RolloutBucket`/`InRollout` (`native/go/nova.go`),
+  Rust `compare_versions`/`rollout_bucket`/`in_rollout`
+  (`native/rust/src/lib.rs`), C `nova_compare_versions`/
+  `nova_rollout_bucket`/`nova_in_rollout` (`native/c/nova_kernel.{c,h}`,
+  NULL refuses and writes nothing). Bucket is identical everywhere:
+  SHA-256("app:version:installId") first 4 bytes BE mod 100; percent
+  >=100 always in, <=0 always out. Shared `updateRollout` conformance
+  vectors asserted in all four suites, incl. bucket-boundary cases.
+- Honest limits unchanged: this is gate math only. Manifest Ed25519
+  signature verification and download/apply/restart stay host/TS. OS
+  clipboard read/write, microphone/loopback capture and Opus encode
+  are host/platform pieces, still NOT implemented — capability
+  reporting stays audio/clipboard false and the handshake keeps
+  `media.audio`/`media.clipboard` in notImplemented. Capture
+  UNVERIFIED on a real machine, hardware-encode not implemented,
+  native not bound into Node hosts, apps not re-pinned, not full
+  production. No tag/release object yet (Go submodule needs a
+  `native/go/v0.3.13` subdirectory tag for a semver require) — pin
+  by exact version + merge commit.
+
 ## 0.3.12 — 2026-12-31
 C parity for SHA-256 + the audit-chain entry hash — the last
 conformance step the C kernel lacked (auditChain was asserted in

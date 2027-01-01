@@ -1,6 +1,6 @@
-# Nova Engine pin manifest — v0.3.12
+# Nova Engine pin manifest — v0.3.13
 
-How every Cyverax Nova app re-pins to Nova Engine 0.3.12 safely, one app
+How every Cyverax Nova app re-pins to Nova Engine 0.3.13 safely, one app
 at a time. **Nexus Workspace / NovaNexus is excluded and untouched** —
 it has its own engine; its media blocks are the patterns this engine
 reuses, nothing more. Proprietary, not open source; the repository is
@@ -10,28 +10,28 @@ public by Gustavo's choice, license text only (`LICENSE`).
 
 | Language | Exact pin |
 |---|---|
-| TypeScript | `"@cyverax/nova-engine": "0.3.12"` — exact, no `^`/`~`, through the host's one adapter module |
-| Go | Vendored copy of `native/go/*.go` (not `*_test.go`) at the exact v0.3.12 merge commit, with `nova-engine 0.3.12 <commit>` recorded beside it — **or** a module require on `github.com/Ceyeberkepp/NovaEngine/native/go`, which needs the subdirectory tag `native/go/v0.3.12` for a semver require (a plain repo tag `v0.3.12` does not version the submodule); until that tag exists use the commit pseudo-version and verify with `go mod download`. Never write `v0.3.12` in `go.mod` and assume it resolves |
-| Rust | Crate `native/rust` by git rev / path at the same merge commit (`version = "0.3.12"` in its `Cargo.toml`) |
+| TypeScript | `"@cyverax/nova-engine": "0.3.13"` — exact, no `^`/`~`, through the host's one adapter module |
+| Go | Vendored copy of `native/go/*.go` (not `*_test.go`) at the exact v0.3.13 merge commit, with `nova-engine 0.3.13 <commit>` recorded beside it — **or** a module require on `github.com/Ceyeberkepp/NovaEngine/native/go`, which needs the subdirectory tag `native/go/v0.3.13` for a semver require (a plain repo tag `v0.3.13` does not version the submodule); until that tag exists use the commit pseudo-version and verify with `go mod download`. Never write `v0.3.13` in `go.mod` and assume it resolves |
+| Rust | Crate `native/rust` by git rev / path at the same merge commit (`version = "0.3.13"` in its `Cargo.toml`) |
 | C | Vendor `native/c/nova_kernel.{c,h}` at the same merge commit |
 
 The merge commit cannot be recorded inside the tree it identifies, so
-each host records `nova-engine 0.3.12 <merge-commit>` beside its pin at
+each host records `nova-engine 0.3.13 <merge-commit>` beside its pin at
 re-pin time and verifies the vendored sources against the checksums
 below. No tag/release object exists yet (the GitHub connector has no
 tag tool) — pin by exact version string + commit, never by release
-asset, and never advertise 0.3.12 in a host before its pin resolves and
+asset, and never advertise 0.3.13 in a host before its pin resolves and
 its suite passes. Installers never fetch the engine at install time;
 it ships inside each host build.
 
-## Machine-readable manifest (v0.3.12)
+## Machine-readable manifest (v0.3.13)
 
 `pin-manifest.json` at the repo root is this contract as data
 (schemaVersion 1): `engineVersion`, `excluded` (Nexus Workspace /
 NovaNexus), `notImplementedCapabilities`, `apps[]` in re-pin order —
 each `{consumer, app, language, order, pin, handshakeMinVersion,
 requiredCapabilities, optionalCapabilities, status}` with the exact
-0.3.12 pin, audio/clipboard **optional-only, never required**, and an
+0.3.13 pin, audio/clipboard **optional-only, never required**, and an
 honest status (`not-repinned`; NovaMDM `not-bound`; `re-pinned` is
 refused without the host `pinCommit` proving it) — plus
 `sourceChecksums` (same file set as the table below; the manifest and
@@ -66,19 +66,19 @@ or excluded consumers refused. Conformance `repinReport` cases are
 asserted identically in TS and Go. Required capabilities are the planned handshake set per
 consumer — a host adapter narrows to what it actually uses, never
 widens, and never moves an optional not-implemented capability to
-required. **Apps are still not re-pinned to 0.3.12**; the order below
+required. **Apps are still not re-pinned to 0.3.13**; the order below
 stands, NexusRMM media swap first.
 
-## Exact pin first (v0.3.12)
+## Exact pin first (v0.3.13)
 
 The handshake proves "at least the minimum"; the pin is exact, so the
-adapter first verifies the loaded copy is exactly 0.3.12 —
-`verifyExactPin("0.3.12")` (TS) / `VerifyExactPin("0.3.12")` (Go) /
-`verify_exact_pin("0.3.12")` (Rust) / `nova_verify_exact_pin("0.3.12", …)`
+adapter first verifies the loaded copy is exactly 0.3.13 —
+`verifyExactPin("0.3.13")` (TS) / `VerifyExactPin("0.3.13")` (Go) /
+`verify_exact_pin("0.3.13")` (Rust) / `nova_verify_exact_pin("0.3.13", …)`
 (C). A canonical version that is not this engine — stale **or**
-newer-but-unpinned — refuses with `pin_mismatch`; a range (`^0.3.12`),
+newer-but-unpinned — refuses with `pin_mismatch`; a range (`^0.3.13`),
 `v` prefix, partial version, whitespace, or non-canonical form
-(`00.3.12`) refuses with `invalid_pin_request`. Identical in all four
+(`00.3.13`) refuses with `invalid_pin_request`. Identical in all four
 languages, pinned by conformance `exactPin` cases (12) asserted in all
 four suites. Then the handshake below negotiates capabilities.
 
@@ -86,10 +86,10 @@ four suites. Then the handshake below negotiates capabilities.
 
 Before trusting the pin, the host adapter negotiates:
 
-- TypeScript: `negotiateHandshake({ minVersion: "0.3.12", requiredCapabilities: [...], optionalCapabilities: [...] })`
-- Go: `NegotiateHandshake(HandshakeRequest{MinVersion: "0.3.12", RequiredCapabilities: [...], OptionalCapabilities: [...]})`
-- Rust: `negotiate_handshake(&HandshakeRequest { min_version: Some("0.3.12".into()), required_capabilities: vec![...], optional_capabilities: vec![...] })`
-- C: `nova_negotiate_handshake_ex("0.3.12", required, count, optional, opt_count, reason, sizeof(reason), &offending, unavailable, cap, &unavailable_count)`
+- TypeScript: `negotiateHandshake({ minVersion: "0.3.13", requiredCapabilities: [...], optionalCapabilities: [...] })`
+- Go: `NegotiateHandshake(HandshakeRequest{MinVersion: "0.3.13", RequiredCapabilities: [...], OptionalCapabilities: [...]})`
+- Rust: `negotiate_handshake(&HandshakeRequest { min_version: Some("0.3.13".into()), required_capabilities: vec![...], optional_capabilities: vec![...] })`
+- C: `nova_negotiate_handshake_ex("0.3.13", required, count, optional, opt_count, reason, sizeof(reason), &offending, unavailable, cap, &unavailable_count)`
 
 Fail-closed reasons, identical in all four languages:
 `invalid_version_request`, `version_major_mismatch`, `engine_too_old`,
@@ -146,7 +146,7 @@ capture, transport, licensing enforcement (including NexusRMM's
 15-device lock, which is RMM's — not Horus's and not the engine's)
 stay the host's.
 
-## Source checksums (SHA-256, v0.3.12 tree)
+## Source checksums (SHA-256, v0.3.13 tree)
 
 Verify a vendored copy against these before trusting it. Test files,
 this manifest, and `pin-manifest.json` are excluded (a file cannot

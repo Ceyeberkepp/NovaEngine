@@ -7,7 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *nova_kernel_version(void) { return "0.3.12"; }
+
+const char *nova_kernel_version(void) { return "0.3.13"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -414,7 +415,7 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
 }
 
 
-/* ---- Clipboard sync core + audio PCM pipeline (v0.3.12 C parity) ----
+/* ---- Clipboard sync core + audio PCM pipeline (v0.3.13 C parity) ----
  * Mirror of src/media.ts (v0.3.8) / native/go/media.go /
  * native/rust/src/media.rs (v0.3.9). Caller-owned state, no allocation.
  * NOT an OS clipboard, microphone capture, or Opus encoder. */
@@ -685,7 +686,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.12) ----
+/* ---- Handshake / capability negotiation (v0.3.13) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -880,7 +881,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.12" parses but is not an exact pin.
+    /* Canonical form only: "00.3.13" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {
@@ -901,7 +902,7 @@ int nova_verify_exact_pin(const char *expected_version,
     return 1;
 }
 
-/* ---- SHA-256 + audit-chain hash (v0.3.12) ---- */
+/* ---- SHA-256 + audit-chain hash (v0.3.13) ---- */
 const char NOVA_AUDIT_GENESIS_HASH[65] =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -1010,3 +1011,55 @@ int nova_audit_entry_hash(int64_t seq, int64_t ts_ms, const char *actor,
     nova_sha256_final_hex(&ctx, out);
     return 1;
 }
+
+static int nova_version_part(const char **p) {
+    long v = 0;
+    int any = 0;
+    while (**p >= '0' && **p <= '9') { v = v * 10 + (**p - '0'); (*p)++; any = 1; }
+    while (**p && **p != '.' && **p != '-') (*p)++;
+    if (**p) (*p)++;
+    return any ? (int)v : 0;
+}
+int nova_compare_versions(const char *a, const char *b, int *out) {
+    if (!a || !b || !out) return 0;
+    if (*a == 'v') a++;
+    if (*b == 'v') b++;
+    while (*a || *b) {
+        int x = *a ? nova_version_part(&a) : 0;
+        int y = *b ? nova_version_part(&b) : 0;
+        if (x != y) { *out = x - y; return 1; }
+    }
+    *out = 0;
+    return 1;
+}
+int nova_rollout_bucket(const char *install_id, const char *app,
+                        const char *version, int *out) {
+    if (!install_id || !app || !version || !out) return 0;
+    nova_sha256_ctx ctx;
+    char hex[65];
+    nova_sha256_init(&ctx);
+    nova_sha256_update(&ctx, (const unsigned char *)app, strlen(app));
+    nova_sha256_update(&ctx, (const unsigned char *)":", 1);
+    nova_sha256_update(&ctx, (const unsigned char *)version, strlen(version));
+    nova_sha256_update(&ctx, (const unsigned char *)":", 1);
+    nova_sha256_update(&ctx, (const unsigned char *)install_id, strlen(install_id));
+    nova_sha256_final_hex(&ctx, hex);
+    uint32_t v = 0;
+    for (int i = 0; i < 8; i++) {
+        char c = hex[i];
+        v = (v << 4) | (uint32_t)(c <= '9' ? c - '0' : c - 'a' + 10);
+    }
+    *out = (int)(v % 100u);
+    return 1;
+}
+int nova_in_rollout(const char *install_id, const char *app,
+                    const char *version, int rollout_percent, int *out) {
+    if (!install_id || !app || !version || !out) return 0;
+    if (rollout_percent >= 100) { *out = 1; return 1; }
+    if (rollout_percent <= 0) { *out = 0; return 1; }
+    int bucket = 0;
+    if (!nova_rollout_bucket(install_id, app, version, &bucket)) return 0;
+    *out = bucket < rollout_percent ? 1 : 0;
+    return 1;
+}
+

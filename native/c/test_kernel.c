@@ -31,13 +31,13 @@ static void check_redact(const char *in, const char *expected) {
 }
 
 
-/* ---- Cross-language conformance (v0.3.12) ----
+/* ---- Cross-language conformance (v0.3.13) ----
  * Asserts ../../conformance/vectors.json, the same fixture the TS, Go
  * and Rust suites assert, so a re-pin proves parity across ports. The
  * auditChain is asserted here since v0.3.12 (C SHA-256 +
  * nova_audit_entry_hash, same vector as TS/Go/Rust); lossFraction
  * is asserted here since
- * v0.3.12 (nova_loss_fraction_from_stats); every kernel
+ * v0.3.13 (nova_loss_fraction_from_stats); every kernel
  * step C implements is asserted. Minimal sequential reader: keys are
  * consumed in fixture order. */
 static const char *conf_cur;
@@ -315,7 +315,7 @@ static void run_conformance(void) {
         CHECK(strcmp(reason, "unknown_optional_capability") == 0);
     }
 
-    /* Exact-pin vectors (v0.3.12), one object at a time. A null
+    /* Exact-pin vectors (v0.3.13), one object at a time. A null
      * expected maps to NULL, which must refuse invalid_pin_request. */
     if (!conf_section("exactPin")) return;
     section_end = conf_section_end();
@@ -379,7 +379,7 @@ static void run_conformance(void) {
     CHECK(nova_scale_bgra(frame, 2, 2, scaled, 1, 1) == 0);
     for (int i = 0; i < 4; i++) CHECK(scaled[i] == (unsigned char)expected[i]);
 
-    /* Loss-fraction vectors (v0.3.12): expected null = empty interval
+    /* Loss-fraction vectors (v0.3.11): expected null = empty interval
      * or counter reset, which must refuse (0) and write nothing. */
     if (!conf_section("lossFraction")) return;
     section_end = conf_section_end();
@@ -502,6 +502,25 @@ static void run_conformance(void) {
         CHECK(nova_sha256_hex((const unsigned char *)"abc", 3, NULL) == 0);
     }
 
+    /* Update version/rollout gates (v0.3.13): same vectors as TS/Go/Rust. */
+    {
+        int out = -99;
+        CHECK(nova_compare_versions("0.10.0", "0.9.9", &out) == 1 && out > 0);
+        CHECK(nova_compare_versions("v1.2.3", "1.2.3", &out) == 1 && out == 0);
+        CHECK(nova_compare_versions("1.0.0-beta", "1.0.0", &out) == 1 && out == 0);
+        CHECK(nova_compare_versions("0.3.12", "0.3.13", &out) == 1 && out < 0);
+        out = -99;
+        CHECK(nova_compare_versions(NULL, "1.0.0", &out) == 0 && out == -99);
+        CHECK(nova_rollout_bucket("i1", "app", "1.0.0", &out) == 1 && out == 48);
+        CHECK(nova_rollout_bucket("install-1", "NexusRMM", "0.1.67", &out) == 1 && out == 4);
+        CHECK(nova_in_rollout("i1", "app", "1.0.0", 48, &out) == 1 && out == 0);
+        CHECK(nova_in_rollout("i1", "app", "1.0.0", 49, &out) == 1 && out == 1);
+        CHECK(nova_in_rollout("i1", "app", "1.0.0", 0, &out) == 1 && out == 0);
+        CHECK(nova_in_rollout("i1", "app", "1.0.0", 100, &out) == 1 && out == 1);
+        out = -99;
+        CHECK(nova_in_rollout(NULL, "app", "1.0.0", 50, &out) == 0 && out == -99);
+    }
+
     /* Scanner bounds + pattern. */
     if (!conf_section("scannerBounds")) return;
     const char *bounds_section = conf_cur;
@@ -607,7 +626,7 @@ static int run_tests(void) {
     CHECK(nova_severity_route_ai(6, 0.9, 6, 0.6) == 1);
     CHECK(nova_severity_route_ai(7, 1.0, 6, 0.6) == 0);
     CHECK(nova_severity_route_ai(3, 0.5, 6, 0.6) == 0);
-    CHECK(strcmp(nova_kernel_version(), "0.3.12") == 0);
+    CHECK(strcmp(nova_kernel_version(), "0.3.13") == 0);
 
     /* Eviction safety: only a fully-refilled bucket may be reused for a
      * different key (caller-owned table; see nova_kernel.h). */
@@ -681,7 +700,7 @@ static int run_tests(void) {
     CHECK(nova_scan_size_ok(NOVA_MAX_SCAN_BYTES + 1, 0) == 0);
     CHECK(nova_scan_size_ok(5, 4) == 0);
 
-    /* Clipboard sync core + audio PCM pipeline (v0.3.12 C parity;
+    /* Clipboard sync core + audio PCM pipeline (v0.3.13 C parity;
      * mirrors the Rust parity tests; capabilities stay false -- the
      * handshake conformance below still refuses media.audio/clipboard). */
     {
