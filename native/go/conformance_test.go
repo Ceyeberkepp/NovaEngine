@@ -337,8 +337,8 @@ func TestConformanceUpdateRollout(t *testing.T) {
 	if CompareVersions("v1.2.3", "1.2.3") != 0 || CompareVersions("1.0.0-beta", "1.0.0") != 0 {
 		t.Fatal("equal versions")
 	}
-	if CompareVersions("0.3.12", "0.3.13") >= 0 {
-		t.Fatal("0.3.12 < 0.3.13")
+	if CompareVersions("0.3.12", "0.3.14") >= 0 {
+		t.Fatal("0.3.12 < 0.3.14")
 	}
 	if RolloutBucket("i1", "app", "1.0.0") != 48 ||
 		RolloutBucket("install-1", "NexusRMM", "0.1.67") != 4 ||
@@ -348,5 +348,29 @@ func TestConformanceUpdateRollout(t *testing.T) {
 	if InRollout("i1", "app", "1.0.0", 48) || !InRollout("i1", "app", "1.0.0", 49) ||
 		InRollout("i1", "app", "1.0.0", 0) || !InRollout("i1", "app", "1.0.0", 100) {
 		t.Fatal("inRollout gates")
+	}
+}
+
+func TestConformanceSafeRedirect(t *testing.T) {
+	cases := []struct{ in, fb, want string }{
+		{"/dashboard", "/home", "/dashboard"},
+		{"/dashboard?next=%2Fhome", "/home", "/dashboard?next=%2Fhome"},
+		{"//evil.example", "/home", "/home"},
+		{"/\\evil.example", "/home", "/home"},
+		{"/\t/evil.example", "/home", "/home"},
+		{"/%2fevil.example", "/home", "/home"},
+		{"/%5Cevil.example", "/home", "/home"},
+		{"https://evil.example", "/home", "/home"},
+		{"", "/home", "/home"},
+		{"", "//evil.example", "/"},
+		{"/ok path", "/home", "/home"},
+	}
+	for _, c := range cases {
+		if got := SafeRedirectPath(c.in, c.fb); got != c.want {
+			t.Fatalf("SafeRedirectPath(%q,%q)=%q want %q", c.in, c.fb, got, c.want)
+		}
+		if IsSafeRedirectPath(c.in) != (c.want == c.in && c.in != "") {
+			t.Fatalf("IsSafeRedirectPath(%q) mismatch", c.in)
+		}
 	}
 }

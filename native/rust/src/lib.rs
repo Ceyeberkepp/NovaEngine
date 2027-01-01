@@ -10,7 +10,7 @@
 //! and constant-time comparison. I/O and policy primitives (pipeline,
 //! scheduler, resilience, network origin, licensing hooks)
 //! stay in TypeScript; signed-update version/rollout gates are pure math
-//! and ported (v0.3.13), manifest signature verification stays host/TS — porting them would add surface without a measured win.
+//! and ported (v0.3.14), manifest signature verification stays host/TS — porting them would add surface without a measured win.
 //!
 //! Semantics mirror the TypeScript implementations, including defaults
 //! (alpha 0.1, warmup 20, z-threshold 3; AI severity 1–6, human 7+), except
@@ -31,7 +31,7 @@ pub use media::{report_media_capabilities, scale_bgra, scaled_geometry, validate
 pub use security_engine::{verify_audit_chain, AuditHashChain, BytePatternScanner, HashSignatureScanner, IndicatorType, IocMatcher, LockoutGuard, LockoutOptions, LockoutState, MAX_SCAN_BYTES};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.3.13";
+pub const NOVA_ENGINE_VERSION: &str = "0.3.14";
 pub use handshake::{engine_hello, negotiate_handshake, verify_exact_pin, EngineHello, ExactPinResult, HandshakeRequest, HandshakeResult, UnavailableOptionalCapability, ENGINE_CAPABILITIES, ENGINE_NOT_IMPLEMENTED_CAPABILITIES, MAX_OPTIONAL_CAPABILITIES, MAX_REQUIRED_CAPABILITIES};
 
 /// Compare semver-ish versions (mirrors TS `compareVersions`): >0 if a>b,
@@ -66,6 +66,30 @@ pub fn in_rollout(install_id: &str, app: &str, version: &str, rollout_percent: i
     (rollout_bucket(install_id, app, version) as i64) < rollout_percent
 }
 
+/// True only for a same-origin absolute path a browser cannot
+/// reinterpret as protocol-relative/off-origin (mirrors TS
+/// `isSafeRedirectPath`): rejects //host, backslash anywhere,
+/// whitespace/control anywhere, encoded slash/backslash/control
+/// as the first segment.
+pub fn is_safe_redirect_path(input: &str) -> bool {
+    let b = input.as_bytes();
+    if b.is_empty() || b.len() > 8192 || b[0] != b'/' { return false; }
+    if b.len() > 1 && b[1] == b'/' { return false; }
+    if b.iter().any(|&c| c == b'\\' || c <= 0x20 || c == 0x7f) { return false; }
+    if b.len() >= 4 && b[1] == b'%' {
+        let enc = input[2..4].to_ascii_lowercase();
+        if ["2f", "5c", "09", "0a", "0d", "20"].contains(&enc.as_str()) { return false; }
+    }
+    true
+}
+
+/// Safe post-login redirect (mirrors TS `safeRedirectPath`); an
+/// unsafe fallback is itself refused and "/" is used instead.
+pub fn safe_redirect_path(input: Option<&str>, fallback: &str) -> String {
+    if let Some(s) = input { if is_safe_redirect_path(s) { return s.to_string(); } }
+    if is_safe_redirect_path(fallback) { fallback.to_string() } else { "/".to_string() }
+}
+
 #[cfg(test)]
 mod update_rollout_tests {
     use super::{compare_versions, in_rollout, rollout_bucket};
@@ -74,7 +98,7 @@ mod update_rollout_tests {
         assert!(compare_versions("0.10.0", "0.9.9") > 0);
         assert_eq!(compare_versions("v1.2.3", "1.2.3"), 0);
         assert_eq!(compare_versions("1.0.0-beta", "1.0.0"), 0);
-        assert!(compare_versions("0.3.12", "0.3.13") < 0);
+        assert!(compare_versions("0.3.12", "0.3.14") < 0);
         assert_eq!(rollout_bucket("i1", "app", "1.0.0"), 48);
         assert_eq!(rollout_bucket("install-1", "NexusRMM", "0.1.67"), 4);
         assert_eq!(rollout_bucket("install-42", "HorusSupport", "0.50.0"), 41);
@@ -83,4 +107,18 @@ mod update_rollout_tests {
         assert!(!in_rollout("i1", "app", "1.0.0", 0));
         assert!(in_rollout("i1", "app", "1.0.0", 100));
     }
+    #[test]
+    fn conformance_safe_redirect() {
+        use super::{is_safe_redirect_path, safe_redirect_path};
+        assert!(is_safe_redirect_path("/dashboard?next=%2Fhome"));
+        assert!(!is_safe_redirect_path("//evil.example"));
+        assert!(!is_safe_redirect_path("/\\evil.example"));
+        assert!(!is_safe_redirect_path("/\t/evil.example"));
+        assert!(!is_safe_redirect_path("/%2fevil.example"));
+        assert!(!is_safe_redirect_path("/%5Cevil.example"));
+        assert_eq!(safe_redirect_path(Some("//evil.example"), "/home"), "/home");
+        assert_eq!(safe_redirect_path(None, "//evil.example"), "/");
+        assert_eq!(safe_redirect_path(Some("/ok"), "/home"), "/ok");
+    }
 }
+
