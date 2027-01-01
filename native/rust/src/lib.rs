@@ -10,7 +10,7 @@
 //! and constant-time comparison. I/O and policy primitives (pipeline,
 //! scheduler, resilience, network origin, licensing hooks)
 //! stay in TypeScript; signed-update version/rollout gates are pure math
-//! and ported (v0.4.0), manifest signature verification stays host/TS — porting them would add surface without a measured win.
+//! and ported (v0.5.0), manifest signature verification stays host/TS — porting them would add surface without a measured win.
 //!
 //! Semantics mirror the TypeScript implementations, including defaults
 //! (alpha 0.1, warmup 20, z-threshold 3; AI severity 1–6, human 7+), except
@@ -31,7 +31,7 @@ pub use media::{is_turn_credential_usable, report_media_capabilities, scale_bgra
 pub use security_engine::{verify_audit_chain, AuditHashChain, BytePatternScanner, HashSignatureScanner, IndicatorType, IocMatcher, LockoutGuard, LockoutOptions, LockoutState, MAX_SCAN_BYTES};
 pub use smart::{BaselineAnomaly, DispositionLearner, Observation, Route, SeverityDecision, SeverityRouter};
 
-pub const NOVA_ENGINE_VERSION: &str = "0.4.0";
+pub const NOVA_ENGINE_VERSION: &str = "0.5.0";
 pub use handshake::{engine_hello, negotiate_handshake, verify_exact_pin, EngineHello, ExactPinResult, HandshakeRequest, HandshakeResult, UnavailableOptionalCapability, ENGINE_CAPABILITIES, ENGINE_NOT_IMPLEMENTED_CAPABILITIES, MAX_OPTIONAL_CAPABILITIES, MAX_REQUIRED_CAPABILITIES};
 
 /// Compare semver-ish versions (mirrors TS `compareVersions`): >0 if a>b,
@@ -98,7 +98,7 @@ mod update_rollout_tests {
         assert!(compare_versions("0.10.0", "0.9.9") > 0);
         assert_eq!(compare_versions("v1.2.3", "1.2.3"), 0);
         assert_eq!(compare_versions("1.0.0-beta", "1.0.0"), 0);
-        assert!(compare_versions("0.3.12", "0.4.0") < 0);
+        assert!(compare_versions("0.3.12", "0.5.0") < 0);
         assert_eq!(rollout_bucket("i1", "app", "1.0.0"), 48);
         assert_eq!(rollout_bucket("install-1", "NexusRMM", "0.1.67"), 4);
         assert_eq!(rollout_bucket("install-42", "HorusSupport", "0.50.0"), 41);

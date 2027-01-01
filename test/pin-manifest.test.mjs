@@ -40,10 +40,10 @@ function mutate(name, m) {
   return m;
 }
 
-test("pin manifest: shipped manifest validates at 0.4.0, honest statuses", () => {
-  assert.equal(NOVA_ENGINE_VERSION, "0.4.0");
+test("pin manifest: shipped manifest validates at 0.5.0, honest statuses", () => {
+  assert.equal(NOVA_ENGINE_VERSION, "0.5.0");
   assert.deepEqual(validatePinManifest(shipped), { ok: true, reason: "ok", offending: null });
-  assert.equal(shipped.engineVersion, "0.4.0");
+  assert.equal(shipped.engineVersion, "0.5.0");
   assert.deepEqual(shipped.excluded, ["Nexus Workspace", "NovaNexus"]);
   assert.deepEqual([...shipped.notImplementedCapabilities],
     [...ENGINE_NOT_IMPLEMENTED_CAPABILITIES]);
@@ -51,8 +51,8 @@ test("pin manifest: shipped manifest validates at 0.4.0, honest statuses", () =>
   assert.equal(shipped.apps[0].consumer, "nexusrmm-media");
   assert.equal(shipped.apps[0].language, "go");
   for (const app of shipped.apps) {
-    assert.equal(app.pin, "0.4.0", app.consumer);
-    assert.equal(app.handshakeMinVersion, "0.4.0", app.consumer);
+    assert.equal(app.pin, "0.5.0", app.consumer);
+    assert.equal(app.handshakeMinVersion, "0.5.0", app.consumer);
     assert.ok(app.status === "not-repinned" || app.status === "not-bound", app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.audio"), app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.clipboard"), app.consumer);
@@ -75,7 +75,7 @@ test("pin manifest: checksums match this tree exactly", () => {
 });
 
 test("pin manifest: docs/PIN-MANIFEST.md table equals sourceChecksums exactly", () => {
-  // v0.4.0: the human-readable checksum table drifted from
+  // v0.5.0: the human-readable checksum table drifted from
   // pin-manifest.json on 13 files at v0.3.14; pin them together so a
   // future bump cannot update one and forget the other.
   const doc = readFileSync(new URL("docs/PIN-MANIFEST.md", root), "utf8");
@@ -158,7 +158,7 @@ test("vendored sources: real tree hashes verify; malformed never throws", () => 
     actual[path] = createHash("sha256")
       .update(readFileSync(new URL(path, root))).digest("hex");
   assert.deepEqual(verifyVendoredSources(shipped, actual),
-    { ok: true, reason: "ok", offending: null, verified: 40 });
+    { ok: true, reason: "ok", offending: null, verified: 44 });
   // Subset order does not matter; canonical order decides refusals.
   const subset = Object.fromEntries(GO_SUBSET.map(p => [p, actual[p]]));
   assert.equal(verifyVendoredSources(shipped, subset, [...GO_SUBSET].reverse()).verified, 6);
@@ -172,7 +172,7 @@ test("vendored sources: real tree hashes verify; malformed never throws", () => 
   const r = verifyVendoredSources(shipped, tampered);
   assert.equal(r.reason, "checksum_mismatch");
   assert.equal(r.offending, "src/media.ts");
-  assert.ok(r.verified > 0 && r.verified < 40);
+  assert.ok(r.verified > 0 && r.verified < 44);
 });
 
 test("repin report: conformance cases (same in Go)", () => {

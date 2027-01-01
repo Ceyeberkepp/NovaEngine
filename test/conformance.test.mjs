@@ -128,7 +128,7 @@ test("conformance: scanner bounds + pattern + media seams honest", () => {
   assert.equal(caps.hardwareEncode, v.mediaSeams.hardwareEncode);
 });
 
-test("conformance: exact-pin vectors (v0.4.0, fail-closed)", () => {
+test("conformance: exact-pin vectors (v0.5.0, fail-closed)", () => {
   for (const c of v.exactPin) {
     const r = verifyExactPin(c.expected);
     assert.equal(r.ok, c.ok, JSON.stringify(c));
@@ -145,7 +145,7 @@ test("conformance: exact-pin vectors (v0.4.0, fail-closed)", () => {
   }
 });
 
-test("conformance: update version/rollout vectors (v0.4.0 parity)", () => {
+test("conformance: update version/rollout vectors (v0.5.0 parity)", () => {
   for (const c of v.updateRollout.compare)
     assert.equal(Math.sign(compareVersions(c.a, c.b)), c.sign, JSON.stringify(c));
   for (const c of v.updateRollout.inRollout)
@@ -157,14 +157,14 @@ test("conformance: update version/rollout vectors (v0.4.0 parity)", () => {
   }
 });
 
-test("conformance: safe-redirect vectors (v0.4.0 parity)", () => {
+test("conformance: safe-redirect vectors (v0.5.0 parity)", () => {
   for (const c of v.safeRedirect) {
     assert.equal(safeRedirectPath(c.input, c.fallback), c.expected, JSON.stringify(c));
     assert.equal(isSafeRedirectPath(c.input), c.expected === c.input, JSON.stringify(c));
   }
 });
 
-test("conformance: TURN credential vectors (v0.4.0 parity)", () => {
+test("conformance: TURN credential vectors (v0.5.0 parity)", () => {
   for (const c of v.turnCredentials)
     assert.equal(isTurnCredentialUsable(c, c.nowMs), c.expected, JSON.stringify(c));
   assert.equal(isTurnCredentialUsable(null, 1000), false);

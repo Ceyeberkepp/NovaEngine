@@ -1,4 +1,4 @@
-// Nova Engine handshake / capability negotiation (v0.4.0; handshake
+// Nova Engine handshake / capability negotiation (v0.5.0; handshake
 // introduced v0.3.2, optional capabilities v0.3.3).
 //
 // Why: apps re-pin the engine deliberately, one at a time. Before a host
@@ -16,7 +16,7 @@
 /** Engine version this build reports. Kept in lockstep with
  *  NOVA_ENGINE_VERSION (src/index.ts) and the Go/Rust/C constants;
  *  the conformance fixture asserts all four agree. */
-export const ENGINE_VERSION = "0.4.0";
+export const ENGINE_VERSION = "0.5.0";
 
 /** Capabilities this engine actually implements. A host may require any
  *  of these; negotiation succeeds only if every required capability is
@@ -49,6 +49,10 @@ export const ENGINE_CAPABILITIES = [
   "security.scanners",
   "security.watermark",
   "security.redaction",
+  "ai.agentic_core",
+  "ai.automation",
+  "ai.hardware_tiering",
+  "ai.disk_spill",
 ] as const;
 export type EngineCapability = (typeof ENGINE_CAPABILITIES)[number];
 
@@ -69,6 +73,8 @@ export const ENGINE_NOT_IMPLEMENTED_CAPABILITIES = [
   "security.threat_intel_feeds",
   "security.yara",
   "security.signature_databases",
+  "ai.bundled_model",
+  "ai.speculative_decoding",
 ] as const;
 
 /** Bound on a handshake request: more required capabilities than this is
@@ -203,7 +209,7 @@ export function negotiateHandshake(request: HandshakeRequest = {}): HandshakeRes
 /** The hello a host adapter logs/surfaces at startup: exact engine
  *  version plus the full implemented and not-implemented capability
  *  lists, verbatim. Audio/clipboard appear only under notImplemented. */
-/** Exact-pin verification result (v0.4.0). */
+/** Exact-pin verification result (v0.5.0). */
 export type ExactPinReason = "ok" | "invalid_pin_request" | "pin_mismatch";
 export interface ExactPinResult {
   ok: boolean;
@@ -214,13 +220,13 @@ export interface ExactPinResult {
   expectedVersion: string | null;
 }
 
-/** Verify the loaded engine is EXACTLY the pinned version (v0.4.0).
+/** Verify the loaded engine is EXACTLY the pinned version (v0.5.0).
  *  The handshake proves "at least the minimum"; hosts pin exact
  *  versions (docs/PIN-MANIFEST.md), so a newer-but-unpinned copy is
  *  just as wrong as a stale one and must refuse at startup instead of
- *  silently running unreviewed code. Fail-closed: a range ("^0.4.0"),
+ *  silently running unreviewed code. Fail-closed: a range ("^0.5.0"),
  *  a "v" prefix, a partial version, surrounding whitespace, or a
- *  non-canonical form ("00.4.0") is invalid_pin_request; a canonical
+ *  non-canonical form ("00.5.0") is invalid_pin_request; a canonical
  *  version that is not this engine is pin_mismatch. Semantics are
  *  identical in Go (VerifyExactPin), Rust (verify_exact_pin) and C
  *  (nova_verify_exact_pin), pinned by conformance exactPin cases. */

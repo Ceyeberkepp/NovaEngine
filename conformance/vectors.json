@@ -78,12 +78,16 @@
     "security.ioc_matcher",
     "security.scanners",
     "security.watermark",
-    "security.redaction"
+    "security.redaction",
+    "ai.agentic_core",
+    "ai.automation",
+    "ai.hardware_tiering",
+    "ai.disk_spill"
   ],
-  "engineVersion": "0.4.0",
+  "engineVersion": "0.5.0",
   "exactPin": [
     {
-      "expected": "0.4.0",
+      "expected": "0.5.0",
       "ok": true,
       "reason": "ok"
     },
@@ -93,7 +97,7 @@
       "reason": "pin_mismatch"
     },
     {
-      "expected": "0.4.1",
+      "expected": "0.5.1",
       "ok": false,
       "reason": "pin_mismatch"
     },
@@ -103,17 +107,17 @@
       "reason": "pin_mismatch"
     },
     {
-      "expected": "^0.4.0",
+      "expected": "^0.5.0",
       "ok": false,
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "~0.4.0",
+      "expected": "~0.5.0",
       "ok": false,
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "v0.4.0",
+      "expected": "v0.5.0",
       "ok": false,
       "reason": "invalid_pin_request"
     },
@@ -123,12 +127,12 @@
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "00.4.0",
+      "expected": "00.5.0",
       "ok": false,
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "0.4.0 ",
+      "expected": "0.5.0 ",
       "ok": false,
       "reason": "invalid_pin_request"
     },
@@ -191,7 +195,7 @@
   ],
   "handshake": [
     {
-      "minVersion": "0.4.0",
+      "minVersion": "0.5.0",
       "negotiated": [
         "core.pipeline",
         "media.video"
@@ -230,14 +234,14 @@
       "required": []
     },
     {
-      "minVersion": "0.4.1",
+      "minVersion": "0.5.1",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
       "required": []
     },
     {
-      "minVersion": "0.5.0",
+      "minVersion": "0.6.0",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
@@ -307,7 +311,7 @@
       ]
     },
     {
-      "minVersion": "0.4.0",
+      "minVersion": "0.5.0",
       "negotiated": [
         "core.cache",
         "media.video"
@@ -334,7 +338,7 @@
       ]
     },
     {
-      "minVersion": "0.4.0",
+      "minVersion": "0.5.0",
       "negotiated": [],
       "ok": true,
       "optional": [
@@ -351,7 +355,7 @@
       ]
     },
     {
-      "minVersion": "0.4.0",
+      "minVersion": "0.5.0",
       "negotiated": [],
       "offending": "media.audio",
       "ok": false,
@@ -481,9 +485,11 @@
     "media.hardware_encode",
     "security.threat_intel_feeds",
     "security.yara",
-    "security.signature_databases"
+    "security.signature_databases",
+    "ai.bundled_model",
+    "ai.speculative_decoding"
   ],
-  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. auditChain is asserted in all four suites (C SHA-256 parity v0.3.12) and lossFraction in all four suites (C parity v0.3.11) and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities and v0.3.7 exactPin cases asserted in all four suites; v0.3.4 pinManifest and v0.3.5 vendoredSources and v0.3.6 repinReport cases are asserted in TS/Go only; v0.3.8 clipboard-sync/audio-PCM core TS/Go, Rust parity v0.3.9, C parity v0.3.10 (asserted in the C kernel tests, caller-owned state), host capture/clipboard/Opus not implemented \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus. updateRollout (compareVersions + staged-rollout bucket) asserted in all four suites since v0.3.13; safeRedirect asserted in all four suites since v0.3.14; docs/PIN-MANIFEST.md checksum table asserted equal to pin-manifest.json sourceChecksums since v0.4.0; manifest Ed25519 signature verification stays host/TS.",
+  "note": "One shared vector set asserted identically by the TS, Go, Rust and C test suites, so an app re-pin proves cross-language parity, not just that each port compiles. auditChain is asserted in all four suites (C SHA-256 parity v0.3.12) and lossFraction in all four suites (C parity v0.3.11) and C asserts the pattern/scan/geometry/AIMD/lockout/handshake (incl. v0.3.3 optional capabilities and v0.3.7 exactPin cases asserted in all four suites; v0.3.4 pinManifest and v0.3.5 vendoredSources and v0.3.6 repinReport cases are asserted in TS/Go only; v0.3.8 clipboard-sync/audio-PCM core TS/Go, Rust parity v0.3.9, C parity v0.3.10 (asserted in the C kernel tests, caller-owned state), host capture/clipboard/Opus not implemented \u2014 Rust/C do not parse the manifest, it is host re-pin tooling; unavailableOptional is a flat capability/reason pair list)/seam steps it implements. Proprietary; see LICENSE. Not for Nexus Workspace/NovaNexus. updateRollout (compareVersions + staged-rollout bucket) asserted in all four suites since v0.3.13; safeRedirect asserted in all four suites since v0.3.14; docs/PIN-MANIFEST.md checksum table asserted equal to pin-manifest.json sourceChecksums since v0.3.15; manifest Ed25519 signature verification stays host/TS.",
   "pinManifest": [
     {
       "case": "valid",
@@ -810,7 +816,7 @@
       },
       {
         "a": "0.3.12",
-        "b": "0.4.0",
+        "b": "0.5.0",
         "sign": -1
       },
       {
@@ -855,7 +861,7 @@
       "case": "valid_all",
       "ok": true,
       "reason": "ok",
-      "verified": 40
+      "verified": 44
     },
     {
       "case": "valid_go_subset",

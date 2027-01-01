@@ -1,6 +1,6 @@
 package nova
 
-// Nova Engine handshake / capability negotiation (v0.4.0; handshake
+// Nova Engine handshake / capability negotiation (v0.5.0; handshake
 // introduced v0.3.2, optional capabilities v0.3.3) — Go mirror of
 // src/handshake.ts. Semantics identical in TS/Go/Rust/C and pinned by
 // ../../conformance/vectors.json, asserted in all four test suites.
@@ -42,6 +42,10 @@ var EngineCapabilities = []string{
 	"security.scanners",
 	"security.watermark",
 	"security.redaction",
+	"ai.agentic_core",
+	"ai.automation",
+	"ai.hardware_tiering",
+	"ai.disk_spill",
 }
 
 // EngineNotImplementedCapabilities are known names the engine does not
@@ -55,6 +59,8 @@ var EngineNotImplementedCapabilities = []string{
 	"security.threat_intel_feeds",
 	"security.yara",
 	"security.signature_databases",
+	"ai.bundled_model",
+	"ai.speculative_decoding",
 }
 
 // MaxRequiredCapabilities bounds a handshake request fail-closed.
@@ -221,7 +227,7 @@ type EngineHello struct {
 	NotImplemented []string `json:"notImplemented"`
 }
 
-// ExactPinResult is the exact-pin verification outcome (v0.4.0).
+// ExactPinResult is the exact-pin verification outcome (v0.5.0).
 type ExactPinResult struct {
 	OK              bool   `json:"ok"`
 	Reason          string `json:"reason"`
@@ -230,12 +236,12 @@ type ExactPinResult struct {
 }
 
 // VerifyExactPin proves the loaded engine is EXACTLY the pinned
-// version (v0.4.0). The handshake proves "at least the minimum";
+// version (v0.5.0). The handshake proves "at least the minimum";
 // hosts pin exact versions (docs/PIN-MANIFEST.md), so a
 // newer-but-unpinned copy is just as wrong as a stale one and must
-// refuse at startup. Fail-closed: a range ("^0.4.0"), a "v" prefix, a
+// refuse at startup. Fail-closed: a range ("^0.5.0"), a "v" prefix, a
 // partial version, surrounding whitespace, or a non-canonical form
-// ("00.4.0") is invalid_pin_request; a canonical version that is not
+// ("00.5.0") is invalid_pin_request; a canonical version that is not
 // this engine is pin_mismatch. Identical in TS/Rust/C, pinned by
 // conformance exactPin cases.
 func VerifyExactPin(expectedVersion string) ExactPinResult {

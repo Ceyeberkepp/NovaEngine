@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.5.0 — 2027-01-01
+Agentic AI core in Nova Engine (Gustavo 2027-01-01): every app gets
+the same agent stack — Horizon agent and Horus Oracle are consumers,
+not separate AI stacks. Basic AI is the default (deterministic,
+in-process, extractive — says it found nothing rather than inventing);
+hosts with 16–32 GB RAM earn advanced local inference (7–8B class),
+32 GB+ / GPU VRAM earns bigger models, with GPU/RAM auto-detected and
+unknown VRAM never upgrading a tier. The model catalog is
+multi-family — Qwen, Llama, Mistral, Gemma, Phi, DeepSeek-distill —
+tiered by RAM/GPU, and every entry carries per-model license terms:
+commercial use, gated download, and attribution are checked
+fail-closed (`checkModelLicense`); conditional (Llama/Gemma),
+gated, and non-commercial (CC-BY-NC) weights are never bundled
+(`canBundleModel`), and install verification requires a pinned
+SHA-256 (`verifyPinnedChecksum`; pins are unpinned until verified
+against each official GGUF — no invented hashes). Dynamic allocation
+keeps the host app's reserve and shrinks context/KV/threads/GPU
+layers under pressure; context/queue spill to disk
+(`DiskSpillStore`/`DiskQueue`) so a tight host degrades to slower,
+not dead. Agent core: per-app tool registry, severity 1–6
+autonomous / 7+ human approval, destructive always gated, tenant
+isolation, hash-chained redacted audit, prompt-injection fencing
+(logs are data, never instructions). Automation: n8n-like workflow
+JSON with validation, branching, dry-run, gated action nodes, and
+natural-language drafting that only ever produces a validated draft.
+Capabilities `ai.agentic_core`, `ai.automation`,
+`ai.hardware_tiering`, `ai.disk_spill` implemented in the handshake
+(TS/Go/Rust/C strings); `ai.bundled_model` and
+`ai.speculative_decoding` honestly not implemented — no weights or
+inference binary ship, advanced inference needs a host-installed
+GGUF + llama.cpp sidecar and was not run against a real model/GPU
+here (this host: ~7.8 GB RAM, no GPU, basic tier verified live).
+Version bumped in lockstep everywhere it is pinned;
+`sourceChecksums` (now including the four new AI modules) and the
+docs checksum table recomputed. Nexus Workspace/NovaNexus remains
+excluded/untouched. Apps are not re-pinned to 0.5.0 yet; a host still
+on an older exact pin refuses this copy at startup, by design. Not
+full production.
+
 ## 0.4.0 — 2027-01-01
 Nova SFU replaces WebRTC/LiveKit (Gustavo: "media engine to replace
 WebRTC and LiveKit"). New `src/sfu.ts`: own packet format +
