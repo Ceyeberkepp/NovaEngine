@@ -8,7 +8,7 @@
 #include <string.h>
 
 
-const char *nova_kernel_version(void) { return "0.3.15"; }
+const char *nova_kernel_version(void) { return "0.3.16"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -348,6 +348,21 @@ int nova_loss_fraction_from_stats(int64_t prev_received, int64_t prev_lost,
     return 1;
 }
 
+int nova_turn_credential_usable(const char *username, const char *credential,
+                                const char *const *urls, int url_count,
+                                int64_t expires_at_ms, int64_t now_ms) {
+    if (!username || !username[0] || !credential || !credential[0]) return 0;
+    if (!urls || url_count <= 0 || expires_at_ms <= now_ms) return 0;
+    for (int i = 0; i < url_count; i++) {
+        const char *u = urls[i];
+        if (!u) return 0;
+        if (strncmp(u, "turn:", 5) != 0 && strncmp(u, "turns:", 6) != 0 &&
+            strncmp(u, "stun:", 5) != 0 && strncmp(u, "stuns:", 6) != 0)
+            return 0;
+    }
+    return 1;
+}
+
 /* ---- Nova Security Engine kernel steps (v0.3.0) ---- */
 
 int64_t nova_lockout_record_failure(nova_lockout *state, int64_t max_failures,
@@ -415,7 +430,7 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
 }
 
 
-/* ---- Clipboard sync core + audio PCM pipeline (v0.3.15 C parity) ----
+/* ---- Clipboard sync core + audio PCM pipeline (v0.3.16 C parity) ----
  * Mirror of src/media.ts (v0.3.8) / native/go/media.go /
  * native/rust/src/media.rs (v0.3.9). Caller-owned state, no allocation.
  * NOT an OS clipboard, microphone capture, or Opus encoder. */
@@ -686,7 +701,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.15) ----
+/* ---- Handshake / capability negotiation (v0.3.16) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -881,7 +896,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.15" parses but is not an exact pin.
+    /* Canonical form only: "00.3.16" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {
@@ -902,7 +917,7 @@ int nova_verify_exact_pin(const char *expected_version,
     return 1;
 }
 
-/* ---- SHA-256 + audit-chain hash (v0.3.15) ---- */
+/* ---- SHA-256 + audit-chain hash (v0.3.16) ---- */
 const char NOVA_AUDIT_GENESIS_HASH[65] =
     "0000000000000000000000000000000000000000000000000000000000000000";
 

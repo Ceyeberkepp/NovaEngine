@@ -165,6 +165,31 @@ pub fn loss_fraction_from_stats(
     Some(d_lost as f64 / (d_recv + d_lost) as f64)
 }
 
+/// Ephemeral, session-scoped TURN credential (own TURN relay): issued
+/// only after consent, revoked on every terminal transition by the
+/// host. The engine only validates shape/expiry (v0.3.16 Rust parity;
+/// TS isTurnCredentialUsable / Go IsTurnCredentialUsable). This does
+/// not implement a TURN server, capture, or Opus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnCredential {
+    pub username: String,
+    pub credential: String,
+    pub expires_at_ms: i64,
+    pub urls: Vec<String>,
+}
+
+pub fn is_turn_credential_usable(c: Option<&TurnCredential>, now_ms: i64) -> bool {
+    let Some(c) = c else { return false };
+    !c.username.is_empty()
+        && !c.credential.is_empty()
+        && !c.urls.is_empty()
+        && c.urls.iter().all(|u| {
+            u.starts_with("turn:") || u.starts_with("turns:")
+                || u.starts_with("stun:") || u.starts_with("stuns:")
+        })
+        && c.expires_at_ms > now_ms
+}
+
 /// Frame pacing: at most max_fps accepted; faster frames dropped+counted.
 pub struct FramePacer {
     pub min_interval_ms: f64,
@@ -648,5 +673,20 @@ mod tests {
         assert_eq!(jb.push(pkt(3)), Err("audio_packet_late"));
         let caps = report_media_capabilities();
         assert!(!caps.audio && caps.audio_reason == Some("audio_not_implemented"));
+    }
+
+    #[test]
+    fn turn_credential_usable_parity() {
+        let ok = TurnCredential { username: "u".into(), credential: "c".into(),
+            expires_at_ms: 2000, urls: vec!["turn:relay.example:3478".into(), "stuns:relay.example:5349".into()] };
+        assert!(is_turn_credential_usable(Some(&ok), 1000));
+        assert!(!is_turn_credential_usable(Some(&ok), 2000));
+        assert!(!is_turn_credential_usable(None, 1000));
+        let mut bad = ok.clone(); bad.urls = vec!["https://relay.example".into()];
+        assert!(!is_turn_credential_usable(Some(&bad), 1000));
+        let mut empty = ok.clone(); empty.username = String::new();
+        assert!(!is_turn_credential_usable(Some(&empty), 1000));
+        let mut no_urls = ok.clone(); no_urls.urls = Vec::new();
+        assert!(!is_turn_credential_usable(Some(&no_urls), 1000));
     }
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.16 — 2027-01-01
+TURN-credential validation parity. `isTurnCredentialUsable` existed
+in TS/Go only; Rust (`is_turn_credential_usable` + `TurnCredential`)
+and C (`nova_turn_credential_usable`) now implement the same
+shape/expiry rules — non-empty username/credential, at least one
+URL and every URL `turn:`/`turns:`/`stun:`/`stuns:`, expiry
+strictly after now — asserted from shared `turnCredentials`
+conformance vectors in TS/Go and matching cases in the Rust/C
+suites. Validation only: no TURN server, OS clipboard, capture, or
+Opus is implemented, and capability reporting stays
+audio/clipboard false. Version bumped in lockstep everywhere it is
+pinned; `sourceChecksums` and the docs checksum table recomputed.
+Nexus Workspace/NovaNexus remains excluded/untouched. Apps are not
+re-pinned to 0.3.16 yet (NexusRMM media first in the established
+order); a host still on an older exact pin refuses this copy at
+startup, by design. Not full production.
+
 ## 0.3.15 — 2027-01-01
 Docs/manifest checksum parity. The human-readable checksum table in
 `docs/PIN-MANIFEST.md` had drifted from `sourceChecksums` in

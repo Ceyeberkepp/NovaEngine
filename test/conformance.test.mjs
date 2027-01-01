@@ -10,7 +10,7 @@ import {
   lossFractionFromStats, LockoutGuard, auditEntryHash, AUDIT_GENESIS_HASH,
   MAX_SCAN_BYTES, MAX_FRAME_DIMENSION, MAX_FRAME_BYTES, MAX_CLIPBOARD_BYTES,
   validateAudioChannelRequest, validateClipboardSyncRequest, safeRedirectPath, isSafeRedirectPath,
-  reportMediaCapabilities, BytePatternScanner, compareVersions, inRollout,
+  reportMediaCapabilities, BytePatternScanner, compareVersions, inRollout, isTurnCredentialUsable,
 } from "../dist/index.js";
 
 const v = JSON.parse(readFileSync(new URL("../conformance/vectors.json", import.meta.url), "utf8"));
@@ -128,7 +128,7 @@ test("conformance: scanner bounds + pattern + media seams honest", () => {
   assert.equal(caps.hardwareEncode, v.mediaSeams.hardwareEncode);
 });
 
-test("conformance: exact-pin vectors (v0.3.15, fail-closed)", () => {
+test("conformance: exact-pin vectors (v0.3.16, fail-closed)", () => {
   for (const c of v.exactPin) {
     const r = verifyExactPin(c.expected);
     assert.equal(r.ok, c.ok, JSON.stringify(c));
@@ -145,7 +145,7 @@ test("conformance: exact-pin vectors (v0.3.15, fail-closed)", () => {
   }
 });
 
-test("conformance: update version/rollout vectors (v0.3.15 parity)", () => {
+test("conformance: update version/rollout vectors (v0.3.16 parity)", () => {
   for (const c of v.updateRollout.compare)
     assert.equal(Math.sign(compareVersions(c.a, c.b)), c.sign, JSON.stringify(c));
   for (const c of v.updateRollout.inRollout)
@@ -157,9 +157,16 @@ test("conformance: update version/rollout vectors (v0.3.15 parity)", () => {
   }
 });
 
-test("conformance: safe-redirect vectors (v0.3.15 parity)", () => {
+test("conformance: safe-redirect vectors (v0.3.16 parity)", () => {
   for (const c of v.safeRedirect) {
     assert.equal(safeRedirectPath(c.input, c.fallback), c.expected, JSON.stringify(c));
     assert.equal(isSafeRedirectPath(c.input), c.expected === c.input, JSON.stringify(c));
   }
+});
+
+test("conformance: TURN credential vectors (v0.3.16 parity)", () => {
+  for (const c of v.turnCredentials)
+    assert.equal(isTurnCredentialUsable(c, c.nowMs), c.expected, JSON.stringify(c));
+  assert.equal(isTurnCredentialUsable(null, 1000), false);
+  assert.equal(isTurnCredentialUsable(undefined, 1000), false);
 });

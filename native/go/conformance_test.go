@@ -48,6 +48,14 @@ type conformanceVectors struct {
 		CurLost      int64    `json:"curLost"`
 		Expected     *float64 `json:"expected"`
 	} `json:"lossFraction"`
+	TurnCredentials []struct {
+		Username    string   `json:"username"`
+		Credential  string   `json:"credential"`
+		ExpiresAtMs int64    `json:"expiresAtMs"`
+		URLs        []string `json:"urls"`
+		NowMs       int64    `json:"nowMs"`
+		Expected    bool     `json:"expected"`
+	} `json:"turnCredentials"`
 	Lockout struct {
 		MaxFailures     int   `json:"maxFailures"`
 		BaseLockMs      int64 `json:"baseLockMs"`
@@ -250,6 +258,16 @@ func TestConformanceMediaVectors(t *testing.T) {
 			t.Fatalf("loss %+v = %v ok=%v", l, got, ok)
 		}
 	}
+	for _, c := range v.TurnCredentials {
+		cred := &TurnCredential{Username: c.Username, Credential: c.Credential,
+			ExpiresAtMs: c.ExpiresAtMs, URLs: c.URLs}
+		if got := IsTurnCredentialUsable(cred, c.NowMs); got != c.Expected {
+			t.Fatalf("turn credential %+v = %v, want %v", c, got, c.Expected)
+		}
+	}
+	if IsTurnCredentialUsable(nil, 1000) {
+		t.Fatal("nil TURN credential must not be usable")
+	}
 }
 
 func TestConformanceSecurityVectors(t *testing.T) {
@@ -337,8 +355,8 @@ func TestConformanceUpdateRollout(t *testing.T) {
 	if CompareVersions("v1.2.3", "1.2.3") != 0 || CompareVersions("1.0.0-beta", "1.0.0") != 0 {
 		t.Fatal("equal versions")
 	}
-	if CompareVersions("0.3.12", "0.3.15") >= 0 {
-		t.Fatal("0.3.12 < 0.3.15")
+	if CompareVersions("0.3.12", "0.3.16") >= 0 {
+		t.Fatal("0.3.12 < 0.3.16")
 	}
 	if RolloutBucket("i1", "app", "1.0.0") != 48 ||
 		RolloutBucket("install-1", "NexusRMM", "0.1.67") != 4 ||
