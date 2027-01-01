@@ -1,6 +1,6 @@
 package nova
 
-// Nova Engine handshake / capability negotiation (v0.3.14; handshake
+// Nova Engine handshake / capability negotiation (v0.3.15; handshake
 // introduced v0.3.2, optional capabilities v0.3.3) — Go mirror of
 // src/handshake.ts. Semantics identical in TS/Go/Rust/C and pinned by
 // ../../conformance/vectors.json, asserted in all four test suites.
@@ -217,7 +217,7 @@ type EngineHello struct {
 	NotImplemented []string `json:"notImplemented"`
 }
 
-// ExactPinResult is the exact-pin verification outcome (v0.3.14).
+// ExactPinResult is the exact-pin verification outcome (v0.3.15).
 type ExactPinResult struct {
 	OK              bool   `json:"ok"`
 	Reason          string `json:"reason"`
@@ -226,12 +226,12 @@ type ExactPinResult struct {
 }
 
 // VerifyExactPin proves the loaded engine is EXACTLY the pinned
-// version (v0.3.14). The handshake proves "at least the minimum";
+// version (v0.3.15). The handshake proves "at least the minimum";
 // hosts pin exact versions (docs/PIN-MANIFEST.md), so a
 // newer-but-unpinned copy is just as wrong as a stale one and must
-// refuse at startup. Fail-closed: a range ("^0.3.14"), a "v" prefix, a
+// refuse at startup. Fail-closed: a range ("^0.3.15"), a "v" prefix, a
 // partial version, surrounding whitespace, or a non-canonical form
-// ("00.3.14") is invalid_pin_request; a canonical version that is not
+// ("00.3.15") is invalid_pin_request; a canonical version that is not
 // this engine is pin_mismatch. Identical in TS/Rust/C, pinned by
 // conformance exactPin cases.
 func VerifyExactPin(expectedVersion string) ExactPinResult {
