@@ -12,6 +12,9 @@ package nova
 
 import (
 	"container/list"
+	"crypto/sha256"
+	"encoding/binary"
+	"strconv"
 	"crypto/subtle"
 	"fmt"
 	"math"
@@ -21,7 +24,7 @@ import (
 )
 
 // Version is the Nova Engine version this module mirrors.
-const Version = "0.3.12"
+const Version = "0.3.13"
 
 // ---------- BaselineAnomaly (mirrors src/smart.ts) ----------
 
@@ -470,4 +473,64 @@ func (c *NovaCache[V]) Stats() CacheStats {
 		hitRate = float64(c.hits) / float64(total)
 	}
 	return CacheStats{Size: len(c.items), Hits: c.hits, Misses: c.misses, HitRate: hitRate, Evictions: c.evictions, Expirations: c.expirations}
+}
+
+// ---------- Signed-update version/rollout math (mirrors src/updates.ts) ----------
+// Signature verification stays host/TS (Ed25519 manifest); these are the
+// pure gates every host must agree on before downloading anything.
+
+// CompareVersions compares semver-ish versions: >0 if a>b, <0 if a<b.
+// Leading "v" stripped; segments split on "." and "-"; non-numeric = 0.
+func CompareVersions(a, b string) int {
+	pa := versionParts(a)
+	pb := versionParts(b)
+	n := len(pa)
+	if len(pb) > n {
+		n = len(pb)
+	}
+	for i := 0; i < n; i++ {
+		var x, y int
+		if i < len(pa) {
+			x = pa[i]
+		}
+		if i < len(pb) {
+			y = pb[i]
+		}
+		if x != y {
+			return x - y
+		}
+	}
+	return 0
+}
+
+func versionParts(v string) []int {
+	v = strings.TrimPrefix(v, "v")
+	fields := strings.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '-' })
+	parts := make([]int, len(fields))
+	for i, f := range fields {
+		n, err := strconv.Atoi(f)
+		if err == nil {
+			parts[i] = n
+		}
+	}
+	return parts
+}
+
+// RolloutBucket is the deterministic staged-rollout bucket 0-99 for an
+// install: SHA-256("app:version:installId") first 4 bytes BE mod 100,
+// identical to TS inRollout.
+func RolloutBucket(installID, app, version string) int {
+	h := sha256.Sum256([]byte(app + ":" + version + ":" + installID))
+	return int(binary.BigEndian.Uint32(h[:4]) % 100)
+}
+
+// InRollout reports whether the install is inside the rollout percent.
+func InRollout(installID, app, version string, rolloutPercent int) bool {
+	if rolloutPercent >= 100 {
+		return true
+	}
+	if rolloutPercent <= 0 {
+		return false
+	}
+	return RolloutBucket(installID, app, version) < rolloutPercent
 }

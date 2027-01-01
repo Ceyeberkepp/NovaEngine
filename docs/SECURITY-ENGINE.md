@@ -1,4 +1,4 @@
-# Nova Security Engine (Nova Engine module, v0.3.12)
+# Nova Security Engine (Nova Engine module, v0.3.13)
 
 Gustavo's direction (2026-12-29): Nova Engine "should be a media engine
 a security engine does all". This module consolidates the directed
@@ -13,7 +13,7 @@ re-implementing them differently.
 | Rate limiting | `security.ts` + native | Per-key token bucket, strictly bounded, eviction never resets quota, new keys fail-closed |
 | Login lockout | `security-engine.ts` `LockoutGuard` + Go/Rust/C step | Exponential backoff, probation relock, bounded table, eviction never resets failures, new keys fail-closed when full |
 | Secret handling | `security.ts` | `redactSecrets`, `SecretValue`, timing-safe compare |
-| Audit hash chain | `AuditHashChain` + Go/Rust/C (`nova_audit_entry_hash`, v0.3.12) | SHA-256 chain, redacted details, bounded retention with anchor hash, tamper/reorder/gap detection |
+| Audit hash chain | `AuditHashChain` + Go/Rust/C (`nova_audit_entry_hash`, v0.3.13) | SHA-256 chain, redacted details, bounded retention with anchor hash, tamper/reorder/gap detection |
 | Auth/session tokens | `validateTokenClaims`, `sessionStillValid`, opaque token hash/verify | Auth token ≠ session token (kind+purpose checked); idle+absolute session expiry; store token hashes only |
 | IOC matching | `IocMatcher` + Go/Rust | Hash/domain/IP/URL/email, normalization (defang, case, trailing dot), domain→subdomain matching, bounded |
 | Signature scanning | `HashSignatureScanner`, `BytePatternScanner` + Go/Rust/C pattern step | Real hash-set and literal-pattern scanning, bounded; errored scanner is never "clean" (`scanWithScanners`). v0.3.1: blank ids refused, duplicate idempotent / conflicting re-attribution refused, patterns copied, 64 MiB default scan bound — oversize errors, never clean |
