@@ -1,4 +1,4 @@
-//! Nova Engine handshake / capability negotiation (v0.4.0; handshake
+//! Nova Engine handshake / capability negotiation (v0.5.0; handshake
 //! introduced v0.3.2, optional capabilities v0.3.3) — Rust mirror
 //! of `src/handshake.ts`. Semantics identical in TS/Go/Rust/C and pinned
 //! by `conformance/vectors.json`, asserted in all four test suites.
@@ -42,6 +42,10 @@ pub const ENGINE_CAPABILITIES: &[&str] = &[
     "security.scanners",
     "security.watermark",
     "security.redaction",
+    "ai.agentic_core",
+    "ai.automation",
+    "ai.hardware_tiering",
+    "ai.disk_spill",
 ];
 
 /// Known capability names the engine does NOT implement. Requiring one
@@ -55,6 +59,8 @@ pub const ENGINE_NOT_IMPLEMENTED_CAPABILITIES: &[&str] = &[
     "security.threat_intel_feeds",
     "security.yara",
     "security.signature_databases",
+    "ai.bundled_model",
+    "ai.speculative_decoding",
 ];
 
 /// Bound on a handshake request, fail-closed. Required + optional
@@ -218,7 +224,7 @@ pub fn engine_hello() -> EngineHello {
     }
 }
 
-/// Exact-pin verification outcome (v0.4.0).
+/// Exact-pin verification outcome (v0.5.0).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExactPinResult {
     pub ok: bool,
@@ -228,12 +234,12 @@ pub struct ExactPinResult {
     pub expected_version: String,
 }
 
-/// Verify the loaded engine is EXACTLY the pinned version (v0.4.0).
+/// Verify the loaded engine is EXACTLY the pinned version (v0.5.0).
 /// The handshake proves "at least the minimum"; hosts pin exact
 /// versions (`docs/PIN-MANIFEST.md`), so a newer-but-unpinned copy is
 /// just as wrong as a stale one and must refuse at startup.
-/// Fail-closed: a range ("^0.4.0"), a "v" prefix, a partial version,
-/// surrounding whitespace, or a non-canonical form ("00.4.0") is
+/// Fail-closed: a range ("^0.5.0"), a "v" prefix, a partial version,
+/// surrounding whitespace, or a non-canonical form ("00.5.0") is
 /// `invalid_pin_request`; a canonical version that is not this engine
 /// is `pin_mismatch`. Identical in TS/Go/C, pinned by conformance
 /// exactPin cases.
