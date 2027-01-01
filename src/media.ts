@@ -11,17 +11,17 @@
 // Architecture (ours end to end):
 //   capture (platform, host app) -> frame pipeline (this module: BGRA scaling
 //   to even dimensions, pacing, stale-frame dropping) -> encoder backend
-//   (interface seam below) -> transport (host: Pion WebRTC peer, own TURN
-//   relay with ephemeral credentials, opaque signaling relay, data-channel
-//   control, measured RTCStats — the proven Nexus Workspace/NovaNexus blocks
-//   this is built on; Workspace itself is NOT integrated or reworked)
+//   (interface seam below) -> transport (Nova SFU + Nova signaling + Nova
+//   Relay in src/sfu.ts — own replacement for WebRTC/LiveKit, Gustavo
+//   2027-01-01; no RTCPeerConnection/SDP/ICE/LiveKit in Nova apps;
+//   Workspace itself is NOT integrated or reworked)
 //   -> input injection (platform, host, consent-gated).
 //
 // Honest codec boundary: H.264 encoding is NOT hand-rolled here. The current
 // backend is libx264 via a bundled ffmpeg binary — a third-party codec, named
 // as such in capability reporting; hardwareEncode is false until a native OS
 // encoder (Windows Media Foundation / VideoToolbox / VAAPI) is proven on a
-// real machine. Decode is the browser's WebRTC H.264 decoder.
+// real machine. Browser decode is WebCodecs where available (see sfu.ts probe).
 // Audio and clipboard are NOT implemented: seams below report them
 // unavailable with reasons, never as silent no-ops.
 

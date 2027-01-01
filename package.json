@@ -11,6 +11,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./relay-server": {
+      "import": "./dist/relay-server.js",
+      "types": "./dist/relay-server.d.ts"
     }
   },
   "files": [
@@ -35,5 +39,5 @@
   },
   "type": "module",
   "types": "./dist/index.d.ts",
-  "version": "0.3.16"
+  "version": "0.4.0"
 }

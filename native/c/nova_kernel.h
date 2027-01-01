@@ -96,7 +96,7 @@ int nova_scale_bgra(const unsigned char *src, int src_w, int src_h,
 int nova_aimd_next_kbps(int target_kbps, double loss, int min_kbps, int max_kbps);
 
 /* Interval loss fraction from cumulative RTCStats/RTCP counters
- * (v0.3.16 C parity; TS lossFractionFromStats / Go
+ * (v0.4.0 C parity; TS lossFractionFromStats / Go
  * LossFractionFromStats / Rust loss_fraction_from_stats). Measured
  * counters only, never invented numbers: returns 1 and writes
  * lost/(received+lost) for the interval to *loss_out, or 0 (writing
@@ -108,7 +108,7 @@ int nova_loss_fraction_from_stats(int64_t prev_received, int64_t prev_lost,
                                   int64_t cur_received, int64_t cur_lost,
                                   double *loss_out);
 
-/* TURN credential shape/expiry validation (v0.3.16 C parity; TS
+/* TURN credential shape/expiry validation (v0.4.0 C parity; TS
  * isTurnCredentialUsable / Go IsTurnCredentialUsable / Rust
  * is_turn_credential_usable). Returns 1 only when username and
  * credential are non-empty, at least one URL is present and every
@@ -127,7 +127,7 @@ int nova_validate_audio_request(int consent, int direction, int sample_rate_hz,
                                 int channels, int max_bitrate_kbps);
 int nova_validate_clipboard_request(int consent, int direction, int max_bytes);
 
-/* Clipboard sync core + audio PCM pipeline (v0.3.16 C parity; TS/Go
+/* Clipboard sync core + audio PCM pipeline (v0.4.0 C parity; TS/Go
  * v0.3.8, Rust v0.3.9). Real sync/packet logic, caller-owned state, no
  * allocation. This does NOT read/write an OS clipboard, capture a
  * microphone, or encode Opus -- host/platform pieces, still not
@@ -275,7 +275,7 @@ long nova_pattern_find(const unsigned char *data, size_t data_len,
  * error by the caller, never as clean. */
 int nova_scan_size_ok(size_t data_len, size_t max_bytes);
 
-/* ---- Handshake / capability negotiation (v0.3.16; handshake v0.3.2,
+/* ---- Handshake / capability negotiation (v0.4.0; handshake v0.3.2,
  * optional capabilities v0.3.3) ----
  * Mirror of src/handshake.ts (identical TS/Go/Rust/C semantics, pinned
  * by conformance/vectors.json). A host negotiates before trusting a
@@ -328,19 +328,19 @@ int nova_negotiate_handshake_ex(const char *min_version,
                                 size_t unavailable_cap,
                                 size_t *unavailable_count_out);
 
-/* Exact-pin verification (v0.3.16): 1 only when expected_version is the
+/* Exact-pin verification (v0.4.0): 1 only when expected_version is the
  * canonical "MAJOR.MINOR.PATCH" string of exactly this engine. The
  * handshake proves "at least the minimum"; hosts pin exact versions,
  * so a newer-but-unpinned copy refuses just like a stale one.
  * reason_out (may be NULL) receives "ok", "invalid_pin_request"
  * (NULL, range, "v" prefix, partial, whitespace, non-canonical
- * "00.3.16") or "pin_mismatch" (canonical, but not this engine) --
+ * "00.4.0") or "pin_mismatch" (canonical, but not this engine) --
  * identical to TS verifyExactPin / Go VerifyExactPin / Rust
  * verify_exact_pin, pinned by conformance exactPin cases. */
 int nova_verify_exact_pin(const char *expected_version,
                           char *reason_out, size_t reason_out_cap);
 
-/* ---- SHA-256 + audit-chain hash (v0.3.16) ----
+/* ---- SHA-256 + audit-chain hash (v0.4.0) ----
  * The last conformance step the C kernel lacked: auditChain was
  * asserted in TS/Go/Rust only because C had no SHA-256. Semantics
  * mirror TS auditEntryHash / Go AuditEntryHash / Rust

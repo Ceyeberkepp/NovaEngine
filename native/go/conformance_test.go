@@ -355,8 +355,8 @@ func TestConformanceUpdateRollout(t *testing.T) {
 	if CompareVersions("v1.2.3", "1.2.3") != 0 || CompareVersions("1.0.0-beta", "1.0.0") != 0 {
 		t.Fatal("equal versions")
 	}
-	if CompareVersions("0.3.12", "0.3.16") >= 0 {
-		t.Fatal("0.3.12 < 0.3.16")
+	if CompareVersions("0.3.12", "0.4.0") >= 0 {
+		t.Fatal("0.3.12 < 0.4.0")
 	}
 	if RolloutBucket("i1", "app", "1.0.0") != 48 ||
 		RolloutBucket("install-1", "NexusRMM", "0.1.67") != 4 ||

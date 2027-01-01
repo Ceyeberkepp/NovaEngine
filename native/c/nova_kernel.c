@@ -8,7 +8,7 @@
 #include <string.h>
 
 
-const char *nova_kernel_version(void) { return "0.3.16"; }
+const char *nova_kernel_version(void) { return "0.4.0"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -430,7 +430,7 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
 }
 
 
-/* ---- Clipboard sync core + audio PCM pipeline (v0.3.16 C parity) ----
+/* ---- Clipboard sync core + audio PCM pipeline (v0.4.0 C parity) ----
  * Mirror of src/media.ts (v0.3.8) / native/go/media.go /
  * native/rust/src/media.rs (v0.3.9). Caller-owned state, no allocation.
  * NOT an OS clipboard, microphone capture, or Opus encoder. */
@@ -701,7 +701,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.16) ----
+/* ---- Handshake / capability negotiation (v0.4.0) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -715,6 +715,7 @@ static const char *const nova_capabilities[] = {
     "core.smart", "core.rate_limit",
     "media.video", "media.adaptive_bitrate", "media.frame_pacing",
     "media.turn_credentials", "media.signaling_validation",
+    "media.sfu", "media.nova_signaling", "media.nova_relay", "media.data_channel",
     "security.lockout", "security.audit_chain", "security.tokens",
     "security.ioc_matcher", "security.scanners", "security.watermark",
     "security.redaction",
@@ -896,7 +897,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.16" parses but is not an exact pin.
+    /* Canonical form only: "00.4.0" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {
@@ -917,7 +918,7 @@ int nova_verify_exact_pin(const char *expected_version,
     return 1;
 }
 
-/* ---- SHA-256 + audit-chain hash (v0.3.16) ---- */
+/* ---- SHA-256 + audit-chain hash (v0.4.0) ---- */
 const char NOVA_AUDIT_GENESIS_HASH[65] =
     "0000000000000000000000000000000000000000000000000000000000000000";
 

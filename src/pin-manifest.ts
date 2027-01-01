@@ -70,10 +70,12 @@ export const PIN_MANIFEST_CHECKSUM_PATHS = [
   "src/network.ts",
   "src/pin-manifest.ts",
   "src/pipeline.ts",
+  "src/relay-server.ts",
   "src/resilience.ts",
   "src/scheduler.ts",
   "src/security-engine.ts",
   "src/security.ts",
+  "src/sfu.ts",
   "src/smart.ts",
   "src/updates.ts",
 ] as const;

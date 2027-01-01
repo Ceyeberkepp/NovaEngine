@@ -1,4 +1,4 @@
-# Nova Media Engine (Nova Engine module, v0.3.16)
+# Nova Media Engine (Nova Engine module, v0.4.0)
 
 Gustavo's direction (2026-12-29): build the media engine from scratch,
 all of it; reuse the building blocks from Nexus Workspace/NovaNexus media
@@ -95,3 +95,9 @@ consent/audit wrap every stage (host session helper + server audit)
   handshake stays ok and reports them unavailable with
   `capability_not_implemented` — still not implemented, still never
   claimed.
+
+## Nova SFU replaces WebRTC/LiveKit (v0.4.0)
+
+See `docs/NOVA-SFU-MIGRATION.md`: own SFU/signaling/relay/packet/data
+channel in `src/sfu.ts`, no RTCPeerConnection/SDP/ICE/LiveKit in Nova
+apps, honest WebCodecs browser limits via `probeBrowserMedia()`.
