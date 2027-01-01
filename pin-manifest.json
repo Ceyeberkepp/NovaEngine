@@ -3,14 +3,14 @@
     {
       "app": "NexusRMM",
       "consumer": "nexusrmm-media",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "go",
       "optionalCapabilities": [
         "media.audio",
         "media.clipboard"
       ],
       "order": 1,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "media.video",
         "media.adaptive_bitrate",
@@ -23,7 +23,7 @@
     {
       "app": "Eyeofhorus",
       "consumer": "eyeofhorus",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [
         "security.threat_intel_feeds",
@@ -31,7 +31,7 @@
         "security.signature_databases"
       ],
       "order": 2,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.pipeline",
         "core.cache",
@@ -55,14 +55,14 @@
     {
       "app": "NexusRMM",
       "consumer": "nexusrmm-ts",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [
         "media.audio",
         "media.clipboard"
       ],
       "order": 3,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.pipeline",
         "core.cache",
@@ -84,11 +84,11 @@
     {
       "app": "Nexus CRM",
       "consumer": "nexus-crm",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [],
       "order": 4,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.cache",
         "core.scheduler",
@@ -104,11 +104,11 @@
     {
       "app": "NovaMDM",
       "consumer": "novamdm",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [],
       "order": 5,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.pipeline",
         "core.scheduler",
@@ -124,11 +124,11 @@
     {
       "app": "HorusSupport",
       "consumer": "horussupport",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [],
       "order": 6,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.pipeline",
         "core.cache",
@@ -146,11 +146,11 @@
     {
       "app": "NovaCloud",
       "consumer": "novacloud",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [],
       "order": 7,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.pipeline",
         "core.cache",
@@ -171,11 +171,11 @@
     {
       "app": "Nova Horizon",
       "consumer": "nova-horizon",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [],
       "order": 8,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.cache",
         "core.observability",
@@ -189,11 +189,11 @@
     {
       "app": "LightNas",
       "consumer": "lightnas",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "typescript",
       "optionalCapabilities": [],
       "order": 9,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.pipeline",
         "core.cache",
@@ -210,11 +210,11 @@
     {
       "app": "ReForge",
       "consumer": "reforge",
-      "handshakeMinVersion": "0.3.13",
+      "handshakeMinVersion": "0.3.14",
       "language": "go",
       "optionalCapabilities": [],
       "order": 10,
-      "pin": "0.3.13",
+      "pin": "0.3.14",
       "requiredCapabilities": [
         "core.cache",
         "core.rate_limit",
@@ -224,7 +224,7 @@
       "status": "not-repinned"
     }
   ],
-  "engineVersion": "0.3.13",
+  "engineVersion": "0.3.14",
   "excluded": [
     "Nexus Workspace",
     "NovaNexus"
@@ -240,35 +240,35 @@
   "schemaVersion": 1,
   "sourceChecksums": {
     "LICENSE": "28c0c13181b7faf2ca8f5aa32242c48f375805f47b4fcb7a0a607f8ec21bb2e0",
-    "conformance/vectors.json": "0bfa5b4d296cb358f1810c9106811e191d5444d09debfd148cc87d0056c73476",
-    "native/c/nova_kernel.c": "b8d7f29fcc4cdb4eb5112366ade37316ac140a1fe2aea9338d32e5ec3519afec",
-    "native/c/nova_kernel.h": "325855ac6c1a45a819462362e2536bd9b74d73ced53a8941f0a2ca573c1fd3f3",
-    "native/go/handshake.go": "6d86bba44a442c6036a3846c9f74bd76b244c333ac2fd8ebae24c5046ec9e761",
+    "conformance/vectors.json": "3c566b36aaed0959ca49a0b26de9f375487e620e2105308875b63128676e6866",
+    "native/c/nova_kernel.c": "0143e737c46979ff6c0a5512f7805c10f3cc2e55c67ba0485fed111c15a527e9",
+    "native/c/nova_kernel.h": "201a4a8ca14e503f67ea8b2f65c66736ee142a9eeb3f4e8d43a8bb8f28e780da",
+    "native/go/handshake.go": "d7d33ee95bb4a1b4e72eb4c135fe1abccfe35867149d040afbe19f142bef7de6",
     "native/go/media.go": "8e7cda2fd5dd244032765cb250cbe4e2c5565bbec7cac5d7e5ae5e0cdf5ac174",
-    "native/go/nova.go": "f9f0734ca01ad98ae1c770fba4a9aa5b37ea2d391ffd36ab1afb43f277ca9631",
+    "native/go/nova.go": "da9d39b9bb95b4c010c05320d29baf4762dfc8cd2240731594b2306635c206a6",
     "native/go/pin_manifest.go": "754f3891b503955c1443713db38e91353699c0996ad0109d7fa0d047354c0623",
     "native/go/redact.go": "692cb8b4584d0c6cca0072461f3adfaa1c83e7ffb53f744b8d8ee47292979946",
     "native/go/security_engine.go": "1cd496f228fb7cf7aa82947ce5390b768aded18067b0464fca3aee6ac7f29187",
-    "native/rust/Cargo.toml": "4881ccb75ed0b6d5f0a6d1ac35f17057b65de489e194dca260c547c9819c1ade",
+    "native/rust/Cargo.toml": "786e9cbe96af7b6fd951d489dd67ab6041c2a60de5a93780fea4ce40e52976e9",
     "native/rust/nova_engine_ffi.h": "2a05a40f9f7471fc2357874824c2d37ff0e325f6e79dba21c360ddca7d27100d",
     "native/rust/src/bin/nova-bench.rs": "0abd9677c6d8fd6d4a7ff5c7260199f1da2f2d8605a67133fe7fbc56bb663770",
     "native/rust/src/cache.rs": "a65a0c5f02c2639c08b39a7e8454b89bb8f017168e87a316ddd22ab5f5c5a4ac",
-    "native/rust/src/ffi.rs": "6f30a6f24fa0f1c825bed5e625cb7a12d7ee932618ab81ecfd33b5f15df6ceff",
-    "native/rust/src/handshake.rs": "1eb56003c8e1bfc31cf406aa07fa6729b5659febe59273c098ba47321acd7f18",
-    "native/rust/src/lib.rs": "ba53a32f5ec7e4cc0e16eb58c30d65500f64716761dd75ac15a2e957097eac1f",
+    "native/rust/src/ffi.rs": "ca4f5950cdbca7e872ec84deac20c7df14222a541f32464ccb6fdfca4ce1e975",
+    "native/rust/src/handshake.rs": "7777c59fc31bf6e1d9104d7b9bb6562fd75aea1a9ab990e697145ce6d1c13543",
+    "native/rust/src/lib.rs": "e963edd8e0650b308b7c107c7c9f873dc43d362088a709cc19aa554d79c3620d",
     "native/rust/src/media.rs": "683fa8436f12c91a65908167f505930be65b09ef313a206f5394770c122f40d6",
     "native/rust/src/security.rs": "9201d1d614fad68ad286e7367ff708b06a88a776b88e908ed83bbcd521208ba2",
     "native/rust/src/security_engine.rs": "3a15d154da94f503697d52fa6f9be1e9c2d5f202b667b53565e161cedec40a3b",
     "native/rust/src/smart.rs": "74d60a416a2afcd2ca9d3bff8dd577eb345aa60ee120df257a7a3d2257146708",
-    "package.json": "fa67b358d341fabb1ac47ece89f350c2532dbfd201969a553747f471907d78f9",
+    "package.json": "7643fb555c581f289729f4837829067b870ed2118fe0638fdd853fbedfec833c",
     "src/cache.ts": "eea8e7acd5abea40e4f89da1222cf2ebaf7114540a3c76924fd24c8d2d749037",
-    "src/handshake.ts": "920efeb7c01c86e5235095cbe8fd72bd8f592b3a20123167c30a5dc40d7f4441",
+    "src/handshake.ts": "43d5e707abfbbce8eab7b8f436bae8fa2d8e396ef11f7013b19d7c50ab9f8cc6",
     "src/health.ts": "daa5a8c749c16c95935488da80d91a6290513d1ca8a8e9c22b8628a67ffe9ae8",
-    "src/index.ts": "f4e72716a3dbdbfa3addf19c0a76d6977180f00d2d9b27b1a2c198b17388b371",
+    "src/index.ts": "31ae27ca54c09af26f9d5b02abb1eb32ef3dad5e5ebc3e38e9e039e23617a8f0",
     "src/licensing.ts": "b212f47ada1fecbea305ab3bd1eebb2ace957b489fa2375ad6a0bd090888a934",
     "src/media.ts": "1bc59c1bae0fa8aab27083ad8f30b0fccf701c5565c3e25b721acefb202e3802",
     "src/metrics.ts": "14ad847ab5a5ce0591537af9c5aa38591e61bb94b08e08191472595cbf039357",
-    "src/network.ts": "90531be6150013dbaadcf7133d8758caee9d34fbc13f1b7971736e6b264f340a",
+    "src/network.ts": "d23ade8867ed452ebec6b68526f3e1d01beaf38a0c11e731fbc731eadfada3c8",
     "src/pin-manifest.ts": "c394e78ebd757071256652a76b49b090da269eda817e0a8d1b286f46e6aa17c2",
     "src/pipeline.ts": "66b8910f8eb23db3a4ad4ab0f01141402a6dc96109b8a946d5926f963ca40bbd",
     "src/resilience.ts": "f348342ed9dacc6ea48f49687336449f768b87c72a572336bfa903da1db69d9a",

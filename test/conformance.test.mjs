@@ -9,7 +9,7 @@ import {
   negotiateHandshake, engineHello, verifyExactPin, scaledGeometry, scaleBGRA, BitrateController,
   lossFractionFromStats, LockoutGuard, auditEntryHash, AUDIT_GENESIS_HASH,
   MAX_SCAN_BYTES, MAX_FRAME_DIMENSION, MAX_FRAME_BYTES, MAX_CLIPBOARD_BYTES,
-  validateAudioChannelRequest, validateClipboardSyncRequest,
+  validateAudioChannelRequest, validateClipboardSyncRequest, safeRedirectPath, isSafeRedirectPath,
   reportMediaCapabilities, BytePatternScanner, compareVersions, inRollout,
 } from "../dist/index.js";
 
@@ -128,7 +128,7 @@ test("conformance: scanner bounds + pattern + media seams honest", () => {
   assert.equal(caps.hardwareEncode, v.mediaSeams.hardwareEncode);
 });
 
-test("conformance: exact-pin vectors (v0.3.13, fail-closed)", () => {
+test("conformance: exact-pin vectors (v0.3.14, fail-closed)", () => {
   for (const c of v.exactPin) {
     const r = verifyExactPin(c.expected);
     assert.equal(r.ok, c.ok, JSON.stringify(c));
@@ -145,7 +145,7 @@ test("conformance: exact-pin vectors (v0.3.13, fail-closed)", () => {
   }
 });
 
-test("conformance: update version/rollout vectors (v0.3.13 parity)", () => {
+test("conformance: update version/rollout vectors (v0.3.14 parity)", () => {
   for (const c of v.updateRollout.compare)
     assert.equal(Math.sign(compareVersions(c.a, c.b)), c.sign, JSON.stringify(c));
   for (const c of v.updateRollout.inRollout)
@@ -154,5 +154,12 @@ test("conformance: update version/rollout vectors (v0.3.13 parity)", () => {
   for (const b of v.updateRollout.buckets) {
     assert.equal(inRollout(b.installId, b.app, b.version, b.bucket), false, JSON.stringify(b));
     assert.equal(inRollout(b.installId, b.app, b.version, b.bucket + 1), true, JSON.stringify(b));
+  }
+});
+
+test("conformance: safe-redirect vectors (v0.3.14 parity)", () => {
+  for (const c of v.safeRedirect) {
+    assert.equal(safeRedirectPath(c.input, c.fallback), c.expected, JSON.stringify(c));
+    assert.equal(isSafeRedirectPath(c.input), c.expected === c.input, JSON.stringify(c));
   }
 });

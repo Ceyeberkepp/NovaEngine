@@ -13,18 +13,18 @@ package nova
 import (
 	"container/list"
 	"crypto/sha256"
-	"encoding/binary"
-	"strconv"
 	"crypto/subtle"
+	"encoding/binary"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 // Version is the Nova Engine version this module mirrors.
-const Version = "0.3.13"
+const Version = "0.3.14"
 
 // ---------- BaselineAnomaly (mirrors src/smart.ts) ----------
 
@@ -533,4 +533,43 @@ func InRollout(installID, app, version string, rolloutPercent int) bool {
 		return false
 	}
 	return RolloutBucket(installID, app, version) < rolloutPercent
+}
+
+// IsSafeRedirectPath mirrors TS isSafeRedirectPath: true only for a
+// same-origin absolute path a browser cannot reinterpret as
+// protocol-relative/off-origin (//host, /\host, any backslash,
+// whitespace/control anywhere, encoded slash/backslash/control as
+// the first segment).
+func IsSafeRedirectPath(input string) bool {
+	if len(input) == 0 || len(input) > 8192 || input[0] != '/' {
+		return false
+	}
+	if len(input) > 1 && input[1] == '/' {
+		return false
+	}
+	for i := 0; i < len(input); i++ {
+		c := input[i]
+		if c == '\\' || c <= 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	if len(input) >= 4 && input[1] == '%' {
+		enc := strings.ToLower(input[2:4])
+		if enc == "2f" || enc == "5c" || enc == "09" || enc == "0a" || enc == "0d" || enc == "20" {
+			return false
+		}
+	}
+	return true
+}
+
+// SafeRedirectPath mirrors TS safeRedirectPath; an unsafe fallback
+// is itself refused and "/" is used instead.
+func SafeRedirectPath(input, fallback string) string {
+	if IsSafeRedirectPath(input) {
+		return input
+	}
+	if IsSafeRedirectPath(fallback) {
+		return fallback
+	}
+	return "/"
 }

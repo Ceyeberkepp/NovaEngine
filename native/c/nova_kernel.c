@@ -8,7 +8,7 @@
 #include <string.h>
 
 
-const char *nova_kernel_version(void) { return "0.3.13"; }
+const char *nova_kernel_version(void) { return "0.3.14"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -415,7 +415,7 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
 }
 
 
-/* ---- Clipboard sync core + audio PCM pipeline (v0.3.13 C parity) ----
+/* ---- Clipboard sync core + audio PCM pipeline (v0.3.14 C parity) ----
  * Mirror of src/media.ts (v0.3.8) / native/go/media.go /
  * native/rust/src/media.rs (v0.3.9). Caller-owned state, no allocation.
  * NOT an OS clipboard, microphone capture, or Opus encoder. */
@@ -686,7 +686,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.13) ----
+/* ---- Handshake / capability negotiation (v0.3.14) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -881,7 +881,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.13" parses but is not an exact pin.
+    /* Canonical form only: "00.3.14" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {
@@ -902,7 +902,7 @@ int nova_verify_exact_pin(const char *expected_version,
     return 1;
 }
 
-/* ---- SHA-256 + audit-chain hash (v0.3.13) ---- */
+/* ---- SHA-256 + audit-chain hash (v0.3.14) ---- */
 const char NOVA_AUDIT_GENESIS_HASH[65] =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -1063,3 +1063,33 @@ int nova_in_rollout(const char *install_id, const char *app,
     return 1;
 }
 
+
+int nova_is_safe_redirect_path(const char *input) {
+    if (!input) return 0;
+    size_t len = strlen(input);
+    if (len == 0 || len > 8192 || input[0] != '/') return 0;
+    if (len > 1 && input[1] == '/') return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)input[i];
+        if (c == '\\' || c <= 0x20 || c == 0x7f) return 0;
+    }
+    if (len >= 4 && input[1] == '%') {
+        char a = input[2], b = input[3];
+        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+        if ((a == '2' && b == 'f') || (a == '5' && b == 'c') ||
+            (a == '0' && (b == '9' || b == 'a' || b == 'd')) ||
+            (a == '2' && b == '0')) return 0;
+    }
+    return 1;
+}
+int nova_safe_redirect_path(const char *input, const char *fallback,
+                            char *out, size_t out_cap) {
+    if (!out || out_cap == 0) return 0;
+    const char *chosen = nova_is_safe_redirect_path(input) ? input
+        : nova_is_safe_redirect_path(fallback) ? fallback : "/";
+    size_t len = strlen(chosen);
+    if (len + 1 > out_cap) return 0;
+    memcpy(out, chosen, len + 1);
+    return 1;
+}

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.14 — 2026-12-31
+Safe-redirect hardening + Go/Rust/C parity. TS `safeRedirectPath`
+(`src/network.ts`) was TS-only and let a browser-reinterpreted
+open redirect through: whitespace/control anywhere (browsers strip
+tab/newline, so `/\t/evil.example` becomes `//evil.example`) and an
+encoded slash/backslash as the first segment (`/%2fevil.example`,
+`/%5cevil.example`) are now refused, and an unsafe fallback is
+itself refused (`/` used instead). New `isSafeRedirectPath` export;
+Go `SafeRedirectPath`/`IsSafeRedirectPath`, Rust
+`safe_redirect_path`/`is_safe_redirect_path`, C
+`nova_safe_redirect_path`/`nova_is_safe_redirect_path` (NULL-safe,
+nothing written on too-small buffer). Shared `safeRedirect`
+conformance vectors asserted in all four suites. Additive,
+API-stable. Nexus Workspace/NovaNexus remains excluded/untouched.
+Apps re-pin to 0.3.14 in the established order (NexusRMM media
+first); a host still on an older exact pin refuses this copy at
+startup, by design. `package-lock.json` version corrected from
+stale 0.3.12 to the lockstep version.
+
+- Honest limits unchanged: OS clipboard read/write,
+  microphone/loopback capture and Opus encode are host/platform
+  pieces, still NOT implemented — capability reporting stays
+  audio/clipboard false and the handshake keeps
+  `media.audio`/`media.clipboard` in notImplemented. Capture
+  UNVERIFIED on a real machine, hardware-encode not implemented,
+  native not bound into Node hosts, apps not re-pinned, not full
+  production. No tag/release object yet (Go submodule needs a
+  `native/go/v0.3.14` subdirectory tag for a semver require) — pin
+  by exact version + merge commit.
+
 ## 0.3.13 — 2026-12-31
 Go/Rust/C parity for the signed-update version + staged-rollout gates
 (TS `compareVersions`/`inRollout` in `src/updates.ts` were TS-only, so a

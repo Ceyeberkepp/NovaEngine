@@ -74,11 +74,24 @@ export function serializeCookie(name: string, value: string, o: CookieOptions): 
   return s;
 }
 
-/** Safe post-login redirect: only same-origin paths, never open-redirect. */
+/** True only for a same-origin absolute path that a browser cannot
+ *  reinterpret as protocol-relative or off-origin. Rejects //host,
+ *  /\\host, any backslash, whitespace/control characters anywhere
+ *  (browsers strip tab/newline, so "/\t/evil.example" would become
+ *  "//evil.example"), and an encoded slash/backslash/control as the
+ *  first path segment (/%2fevil.example, /%5cevil.example). */
+export function isSafeRedirectPath(input: unknown): input is string {
+  if (typeof input !== "string" || input.length === 0 || input.length > 8192) return false;
+  if (!input.startsWith("/") || input.startsWith("//")) return false;
+  if (input.includes("\\") || /[\u0000-\u0020\u007f]/.test(input)) return false;
+  if (/^\/%(?:2f|5c|09|0a|0d|20)/i.test(input)) return false;
+  return true;
+}
+/** Safe post-login redirect: only same-origin paths, never open-redirect.
+ *  An unsafe fallback is itself refused and "/" is used instead. */
 export function safeRedirectPath(input: string | null | undefined, fallback = "/"): string {
-  if (!input) return fallback;
-  if (!input.startsWith("/") || input.startsWith("//") || input.includes("\\") || /[\r\n]/.test(input)) return fallback;
-  return input;
+  if (isSafeRedirectPath(input)) return input;
+  return isSafeRedirectPath(fallback) ? fallback : "/";
 }
 export function absoluteUrl(origin: PublicOrigin, path: string): string {
   return origin.origin + safeRedirectPath(path.startsWith("/") ? path : "/" + path);
