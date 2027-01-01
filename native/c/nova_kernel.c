@@ -8,7 +8,7 @@
 #include <string.h>
 
 
-const char *nova_kernel_version(void) { return "0.3.14"; }
+const char *nova_kernel_version(void) { return "0.3.15"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {
@@ -415,7 +415,7 @@ int nova_validate_clipboard_request(int consent, int direction, int max_bytes) {
 }
 
 
-/* ---- Clipboard sync core + audio PCM pipeline (v0.3.14 C parity) ----
+/* ---- Clipboard sync core + audio PCM pipeline (v0.3.15 C parity) ----
  * Mirror of src/media.ts (v0.3.8) / native/go/media.go /
  * native/rust/src/media.rs (v0.3.9). Caller-owned state, no allocation.
  * NOT an OS clipboard, microphone capture, or Opus encoder. */
@@ -686,7 +686,7 @@ int nova_scan_size_ok(size_t data_len, size_t max_bytes) {
     return data_len <= max_bytes;
 }
 
-/* ---- Handshake / capability negotiation (v0.3.14) ----
+/* ---- Handshake / capability negotiation (v0.3.15) ----
  * Mirror of src/handshake.ts; semantics identical in TS/Go/Rust/C and
  * pinned by conformance/vectors.json. Fail closed: major mismatch, a
  * minimum newer than the engine, an oversized requirement list, an
@@ -881,7 +881,7 @@ int nova_verify_exact_pin(const char *expected_version,
         nova_copy_reason(reason_out, reason_out_cap, "invalid_pin_request");
         return 0;
     }
-    /* Canonical form only: "00.3.14" parses but is not an exact pin.
+    /* Canonical form only: "00.3.15" parses but is not an exact pin.
      * A component with a leading zero and more digits is refused. */
     int canonical = 1;
     for (const char *p = expected_version; *p; p++) {
@@ -902,7 +902,7 @@ int nova_verify_exact_pin(const char *expected_version,
     return 1;
 }
 
-/* ---- SHA-256 + audit-chain hash (v0.3.14) ---- */
+/* ---- SHA-256 + audit-chain hash (v0.3.15) ---- */
 const char NOVA_AUDIT_GENESIS_HASH[65] =
     "0000000000000000000000000000000000000000000000000000000000000000";
 

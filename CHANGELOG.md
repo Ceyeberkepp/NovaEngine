@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.15 — 2027-01-01
+Docs/manifest checksum parity. The human-readable checksum table in
+`docs/PIN-MANIFEST.md` had drifted from `sourceChecksums` in
+`pin-manifest.json` on 13 files at v0.3.14 (the manifest values were
+the correct tree hashes; the docs table was stale). The table is
+fixed, all `sourceChecksums` are recomputed for the v0.3.15 tree, and
+a functional test (`test/pin-manifest.test.mjs`) now asserts the docs
+table equals the manifest exactly — same paths, same hashes, no
+duplicate rows — so a future bump cannot update one and forget the
+other. Version bumped in lockstep everywhere it is pinned
+(package/lock, pin-manifest pins + handshake minimums, TS/Go/Rust/C
+version constants, Cargo, conformance vectors, docs, tests);
+historical "since v0.3.14" attributions kept as history. Additive,
+API-stable, no behavior change. Nexus Workspace/NovaNexus remains
+excluded/untouched. Apps re-pin to 0.3.15 in the established order
+(NexusRMM media first); a host still on an older exact pin refuses
+this copy at startup, by design.
+
+- Honest limits unchanged: OS clipboard read/write,
+  microphone/loopback capture and Opus encode are host/platform
+  pieces, still NOT implemented — capability reporting stays
+  audio/clipboard false and the handshake keeps
+  `media.audio`/`media.clipboard` in notImplemented. Capture
+  UNVERIFIED on a real machine, hardware-encode not implemented,
+  native not bound into Node hosts, apps not re-pinned, not full
+  production. No tag/release object yet (Go submodule needs a
+  `native/go/v0.3.15` subdirectory tag for a semver require) — pin
+  by exact version + merge commit.
+
 ## 0.3.14 — 2026-12-31
 Safe-redirect hardening + Go/Rust/C parity. TS `safeRedirectPath`
 (`src/network.ts`) was TS-only and let a browser-reinterpreted

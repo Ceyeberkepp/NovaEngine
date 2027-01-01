@@ -40,10 +40,10 @@ function mutate(name, m) {
   return m;
 }
 
-test("pin manifest: shipped manifest validates at 0.3.14, honest statuses", () => {
-  assert.equal(NOVA_ENGINE_VERSION, "0.3.14");
+test("pin manifest: shipped manifest validates at 0.3.15, honest statuses", () => {
+  assert.equal(NOVA_ENGINE_VERSION, "0.3.15");
   assert.deepEqual(validatePinManifest(shipped), { ok: true, reason: "ok", offending: null });
-  assert.equal(shipped.engineVersion, "0.3.14");
+  assert.equal(shipped.engineVersion, "0.3.15");
   assert.deepEqual(shipped.excluded, ["Nexus Workspace", "NovaNexus"]);
   assert.deepEqual([...shipped.notImplementedCapabilities],
     [...ENGINE_NOT_IMPLEMENTED_CAPABILITIES]);
@@ -51,8 +51,8 @@ test("pin manifest: shipped manifest validates at 0.3.14, honest statuses", () =
   assert.equal(shipped.apps[0].consumer, "nexusrmm-media");
   assert.equal(shipped.apps[0].language, "go");
   for (const app of shipped.apps) {
-    assert.equal(app.pin, "0.3.14", app.consumer);
-    assert.equal(app.handshakeMinVersion, "0.3.14", app.consumer);
+    assert.equal(app.pin, "0.3.15", app.consumer);
+    assert.equal(app.handshakeMinVersion, "0.3.15", app.consumer);
     assert.ok(app.status === "not-repinned" || app.status === "not-bound", app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.audio"), app.consumer);
     assert.ok(!app.requiredCapabilities.includes("media.clipboard"), app.consumer);
@@ -72,6 +72,20 @@ test("pin manifest: checksums match this tree exactly", () => {
     const hash = createHash("sha256").update(bytes).digest("hex");
     assert.equal(shipped.sourceChecksums[path], hash, path);
   }
+});
+
+test("pin manifest: docs/PIN-MANIFEST.md table equals sourceChecksums exactly", () => {
+  // v0.3.15: the human-readable checksum table drifted from
+  // pin-manifest.json on 13 files at v0.3.14; pin them together so a
+  // future bump cannot update one and forget the other.
+  const doc = readFileSync(new URL("docs/PIN-MANIFEST.md", root), "utf8");
+  const rows = [...doc.matchAll(/^\| `([^`]+)` \| `([0-9a-f]{64})` \|$/gm)]
+    .map(m => [m[1], m[2]]);
+  assert.equal(rows.length, Object.keys(shipped.sourceChecksums).length,
+    "docs table row count");
+  assert.equal(new Set(rows.map(([p]) => p)).size, rows.length,
+    "docs table has no duplicate paths");
+  assert.deepEqual(Object.fromEntries(rows), shipped.sourceChecksums);
 });
 
 test("pin manifest: conformance mutation cases refuse fail-closed", () => {
