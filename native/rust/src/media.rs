@@ -167,7 +167,7 @@ pub fn loss_fraction_from_stats(
 
 /// Ephemeral, session-scoped TURN credential (own TURN relay): issued
 /// only after consent, revoked on every terminal transition by the
-/// host. The engine only validates shape/expiry (v0.3.16 Rust parity;
+/// host. The engine only validates shape/expiry (v0.4.0 Rust parity;
 /// TS isTurnCredentialUsable / Go IsTurnCredentialUsable). This does
 /// not implement a TURN server, capture, or Opus.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 // @cyverax/nova-engine — shared core for Cyverax Nova apps.
 // EXCLUDED by Gustavo's direction: Nexus Workspace / NovaNexus has its own
 // engine and must not integrate this package.
-export const NOVA_ENGINE_VERSION = "0.3.16";
+export const NOVA_ENGINE_VERSION = "0.4.0";
 export { BoundedPipeline, QueueFullError, PipelineClosedError, type PipelineOptions, type PipelineStats, type BackpressurePolicy } from "./pipeline.js";
 export { NovaCache, type CacheOptions } from "./cache.js";
 export { NovaScheduler, parseCron, nextCronRun, type ScheduledTask, type ScheduleOptions, type CronExpr } from "./scheduler.js";
@@ -17,3 +17,4 @@ export { scaledGeometry, scaleBGRA, BitrateController, lossFractionFromStats, Fr
 export { LockoutGuard, AuditHashChain, verifyAuditChain, auditEntryHash, AUDIT_GENESIS_HASH, validateTokenClaims, sessionStillValid, generateOpaqueToken, hashOpaqueToken, verifyOpaqueToken, normalizeIndicator, IocMatcher, HashSignatureScanner, BytePatternScanner, scanWithScanners, MAX_SCAN_BYTES, createWatermark, verifyWatermark, securityCapabilities, createSecurityEngine, type LockoutOptions, type LockoutState, type AuditEntry, type TokenKind, type TokenClaims, type IndicatorType, type Indicator, type ScanHit, type SignatureScanner, type SecurityCapabilities, type SecurityEngine } from "./security-engine.js";
 export { ENGINE_VERSION, ENGINE_CAPABILITIES, ENGINE_NOT_IMPLEMENTED_CAPABILITIES, MAX_REQUIRED_CAPABILITIES, MAX_OPTIONAL_CAPABILITIES, negotiateHandshake, engineHello, verifyExactPin, type EngineCapability, type HandshakeRequest, type HandshakeResult, type HandshakeReason, type UnavailableOptionalCapability, type ExactPinResult, type ExactPinReason } from "./handshake.js";
 export { PIN_MANIFEST_SCHEMA_VERSION, MAX_PIN_MANIFEST_APPS, MAX_PIN_MANIFEST_CAPABILITIES, MAX_VENDORED_SOURCE_PATHS, PIN_MANIFEST_EXCLUDED, PIN_MANIFEST_CHECKSUM_PATHS, validatePinManifest, verifyVendoredSources, buildRepinReport, type PinManifest, type PinManifestApp, type PinManifestStatus, type PinManifestReason, type PinManifestResult, type VendoredSourcesResult, type RepinReport } from "./pin-manifest.js";
+export { encodeNovaPacket, decodeNovaPacket, fragmentFrame, NovaFrameReassembler, negotiateCodec, selectLayer, NovaSfuRoom, NovaRelay, validateNovaSignal, probeBrowserMedia, reportSfuCapabilities, NOVA_PACKET_MAGIC, NOVA_PACKET_VERSION, NOVA_PACKET_HEADER_BYTES, NOVA_MAX_PACKET_BYTES, NOVA_DEFAULT_MTU, type NovaTrackKind, type NovaVideoCodec, type NovaAudioCodec, type NovaCodec, type NovaPacket, type CodecOffer, type NovaTrack, type NovaParticipant, type NovaDelivery, type NovaRoomStats, type NovaSignalType, type NovaSignal, type NovaRelayAllocation, type BrowserMediaProbe } from "./sfu.js";

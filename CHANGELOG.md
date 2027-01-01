@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 — 2027-01-01
+Nova SFU replaces WebRTC/LiveKit (Gustavo: "media engine to replace
+WebRTC and LiveKit"). New `src/sfu.ts`: own packet format +
+fragmentation/reassembly, `NovaSfuRoom` (rooms/participants/publish/
+subscribe, simulcast layer selection per subscriber bandwidth, NACK
+retransmit cache, keyframe requests, reliable/unreliable data channel,
+stats), Nova signaling validation (join/publish/subscribe/mute/
+keyframe/nack/feedback/data/leave/ping — no SDP/ICE), codec
+negotiation (AV1/VP9/H.264/VP8/Opus, no-common-codec refused),
+`NovaRelay` allocation/permit/channel/quota/expiry core plus Node UDP
+relay server (`@cyverax/nova-engine/relay-server`) as the TURN
+replacement, and `probeBrowserMedia`/`reportSfuCapabilities` honest
+browser limits (capture still getUserMedia/getDisplayMedia; encoded
+publish/subscribe needs WebCodecs — Chrome/Edge yes, Safari partial,
+Firefox incomplete; WebSocket fallback is TCP head-of-line blocking).
+Capabilities `media.sfu`, `media.nova_signaling`, `media.nova_relay`,
+`media.data_channel` added to handshake in TS/Go/Rust/C + conformance
+vectors. Migration guide `docs/NOVA-SFU-MIGRATION.md`. Audio capture/
+Opus encode and OS clipboard remain host work, capabilities stay
+false; Nexus Workspace/NovaNexus excluded/untouched; apps re-pin and
+migrate per the guide (NexusRMM remote first). Not full production:
+real-browser/network/machine proof still required.
+
 ## 0.3.16 — 2027-01-01
 TURN-credential validation parity. `isTurnCredentialUsable` existed
 in TS/Go only; Rust (`is_turn_credential_usable` + `TurnCredential`)
