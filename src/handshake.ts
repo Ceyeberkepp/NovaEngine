@@ -16,7 +16,7 @@
 /** Engine version this build reports. Kept in lockstep with
  *  NOVA_ENGINE_VERSION (src/index.ts) and the Go/Rust/C constants;
  *  the conformance fixture asserts all four agree. */
-export const ENGINE_VERSION = "0.5.0";
+export const ENGINE_VERSION = "0.5.1";
 
 /** Capabilities this engine actually implements. A host may require any
  *  of these; negotiation succeeds only if every required capability is

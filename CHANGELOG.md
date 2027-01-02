@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.1 — 2027-01-01
+SFU NACK layer fix: `NovaSfuRoom.nack(track, sequences, layer?)` now
+filters retransmits to one simulcast layer (deduped sequences, sorted
+by layer/fragment, invalid layer fail-closed); omitting `layer` keeps
+legacy all-layers behavior. New `nackForSubscriber()` derives the
+layer from the subscription (same selectLayer rule as forward();
+unknown subscription returns nothing, never all layers). `unpublish()`
+purges the retransmit cache. Found 2027-01-01: one sequence NACK
+returned all 3 layers (18 packets) to every subscriber; now 2/5/11
+per layer. Native Go/Rust/C have no SFU/NACK mirror — TS only, their
+version constants bump in lockstep. Version 0.5.1 lockstep everywhere
+pinned; checksums/manifest/docs table recomputed. Apps not re-pinned
+to 0.5.1 yet. No CI per Gustavo. Not full production.
+
 ## 0.5.0 — 2027-01-01
 Agentic AI core in Nova Engine (Gustavo 2027-01-01): every app gets
 the same agent stack — Horizon agent and Horus Oracle are consumers,
