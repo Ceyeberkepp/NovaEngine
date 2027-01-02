@@ -109,3 +109,30 @@ test("signaling validation + browser probe honest", () => {
   });
   assert.equal(full.canPublishEncoded, true);
 });
+
+test("nack is layer-filtered; per-subscriber nack follows selected layer", () => {
+  const room = new NovaSfuRoom("nack-room");
+  room.join(1, "pub", 0); room.join(2, "low", 0); room.join(3, "high", 0);
+  room.publish({ trackId: 10, participantId: 1, kind: "screen", codec: "h264", layers: 3, muted: false }, [200, 800, 2500]);
+  room.subscribe(2, 10, { codecs: ["h264"], bandwidthKbps: 300 });
+  room.subscribe(3, 10, { codecs: ["h264"], bandwidthKbps: 5000 });
+  const frags = [2, 5, 11];
+  for (let layer = 0; layer < 3; layer++)
+    for (let f = 0; f < frags[layer]; f++)
+      room.forward({ kind: "screen", trackId: 10, participantId: 1, sequence: 5, timestampMs: 0,
+        layer, keyframe: f === 0, fragmentIndex: f, fragmentCount: frags[layer],
+        payload: new Uint8Array([layer, f]) });
+  assert.equal(room.nack(10, [5]).packets.length, 18); // legacy all-layers
+  assert.equal(room.nack(10, [5], 0).packets.length, 2);
+  assert.equal(room.nack(10, [5], 2).packets.length, 11);
+  assert.ok(room.nack(10, [5], 1).packets.every((p) => p.layer === 1));
+  const low = room.nackForSubscriber(2, 10, [5]);
+  assert.equal(low.layer, 0); assert.equal(low.packets.length, 2);
+  const high = room.nackForSubscriber(3, 10, [5, 999]);
+  assert.equal(high.layer, 2); assert.equal(high.packets.length, 11); assert.equal(high.missing, 1);
+  const unk = room.nackForSubscriber(99, 10, [5]);
+  assert.equal(unk.layer, null); assert.equal(unk.packets.length, 0);
+  assert.equal(room.nack(10, [5, 5], 0).packets.length, 2);
+  room.unpublish(10);
+  assert.equal(room.nack(10, [5]).packets.length, 0);
+});

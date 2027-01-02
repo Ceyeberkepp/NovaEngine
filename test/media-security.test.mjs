@@ -12,7 +12,7 @@ import {
   validateAudioChannelRequest, validateClipboardSyncRequest, MAX_CLIPBOARD_BYTES,
 } from "../dist/index.js";
 
-test("version 0.5.0 media+security", () => assert.equal(NOVA_ENGINE_VERSION, "0.5.0"));
+test("version 0.5.1 media+security", () => assert.equal(NOVA_ENGINE_VERSION, "0.5.1"));
 
 test("media geometry: 4K->1080p, odd evened, no upscale, invalid zero", () => {
   assert.deepEqual(scaledGeometry(3840, 2160, 1920), { width: 1920, height: 1080 });

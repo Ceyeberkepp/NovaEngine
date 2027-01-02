@@ -208,7 +208,7 @@ export class NovaSfuRoom {
   private tracks = new Map<number, NovaTrack>();
   private layerBitrates = new Map<number, number[]>();
   private subscriptions = new Map<string, Subscription>(); // `${sub}:${track}`
-  private retransmitCache = new Map<string, NovaPacket>(); // `${track}:${seq}:${frag}`
+  private retransmitCache = new Map<string, NovaPacket>(); // `${track}:${seq}:${frag}:${layer}`
   private dataSeen = new Set<string>();
   private stats: NovaRoomStats = { participants: 0, tracks: 0, packetsForwarded: 0,
     bytesForwarded: 0, packetsDropped: 0, retransmits: 0, keyframeRequests: 0, dataMessages: 0 };
@@ -244,6 +244,9 @@ export class NovaSfuRoom {
   }
   unpublish(trackId: number): void {
     this.tracks.delete(trackId); this.layerBitrates.delete(trackId);
+    // Stale packets must never retransmit after the track is gone.
+    for (const k of [...this.retransmitCache.keys()])
+      if (k.startsWith(`${trackId}:`)) this.retransmitCache.delete(k);
     for (const k of [...this.subscriptions.keys()])
       if (k.endsWith(`:${trackId}`)) this.subscriptions.delete(k);
   }
@@ -302,17 +305,42 @@ export class NovaSfuRoom {
     }
     return deliveries;
   }
-  /** NACK: return cached packets for retransmit, missing ones counted. */
-  nack(trackId: number, sequences: number[]): { packets: NovaPacket[]; missing: number } {
+  /** NACK: return cached packets for retransmit, missing ones counted.
+   *  When `layer` is given, only that simulcast layer is returned — a
+   *  subscriber decoding one layer must never receive the other layers'
+   *  fragments (found 2027-01-01: one seq NACK returned all 3 layers).
+   *  Omitting `layer` keeps the legacy all-layers behavior for callers
+   *  that genuinely need every layer; per-subscriber hosts should use
+   *  nackForSubscriber(), which derives the layer from the subscription. */
+  nack(trackId: number, sequences: number[], layer?: number):
+      { packets: NovaPacket[]; missing: number } {
     const packets: NovaPacket[] = []; let missing = 0;
-    for (const seq of sequences.slice(0, 256)) {
-      let found = false;
-      for (const [k, p] of this.retransmitCache)
-        if (k.startsWith(`${trackId}:${seq}:`)) { packets.push(p); found = true; }
-      if (!found) missing++;
+    const layerOk = layer === undefined || (Number.isInteger(layer) && layer >= 0);
+    for (const seq of [...new Set(sequences.slice(0, 256))]) {
+      const found: NovaPacket[] = [];
+      if (layerOk)
+        for (const [k, p] of this.retransmitCache)
+          if (k.startsWith(`${trackId}:${seq}:`)
+              && (layer === undefined || p.layer === layer)) found.push(p);
+      if (!found.length) { missing++; continue; }
+      found.sort((a, b) => a.layer - b.layer || a.fragmentIndex - b.fragmentIndex);
+      packets.push(...found);
     }
     this.stats.retransmits += packets.length;
     return { packets, missing };
+  }
+  /** NACK on behalf of one subscriber: retransmits only the simulcast
+   *  layer that subscriber is currently selected to receive (same
+   *  selectLayer rule as forward()). Unknown subscription => every
+   *  sequence counts missing and nothing is sent — never fall back to
+   *  all layers for a subscriber we cannot place. */
+  nackForSubscriber(subscriberId: number, trackId: number, sequences: number[]):
+      { packets: NovaPacket[]; missing: number; layer: number | null } {
+    const sub = this.subscriptions.get(`${subscriberId}:${trackId}`);
+    if (!sub) return { packets: [], missing: Math.min(sequences.length, 256), layer: null };
+    const layer = selectLayer(this.layerBitrates.get(trackId) ?? [0],
+      sub.bandwidthKbps, sub.maxLayer);
+    return { ...this.nack(trackId, sequences, layer), layer };
   }
   /** Keyframe request (PLI equivalent): returns publisher to notify. */
   requestKeyframe(trackId: number): number | null {

@@ -8,7 +8,7 @@
 #include <string.h>
 
 
-const char *nova_kernel_version(void) { return "0.5.0"; }
+const char *nova_kernel_version(void) { return "0.5.1"; }
 
 int nova_ewma_observe(nova_ewma *s, double value, double alpha,
                       uint64_t warmup, double z_threshold, double *z_score_out) {

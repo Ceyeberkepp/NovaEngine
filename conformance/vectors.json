@@ -84,10 +84,10 @@
     "ai.hardware_tiering",
     "ai.disk_spill"
   ],
-  "engineVersion": "0.5.0",
+  "engineVersion": "0.5.1",
   "exactPin": [
     {
-      "expected": "0.5.0",
+      "expected": "0.5.1",
       "ok": true,
       "reason": "ok"
     },
@@ -97,7 +97,7 @@
       "reason": "pin_mismatch"
     },
     {
-      "expected": "0.5.1",
+      "expected": "0.5.0",
       "ok": false,
       "reason": "pin_mismatch"
     },
@@ -107,17 +107,17 @@
       "reason": "pin_mismatch"
     },
     {
-      "expected": "^0.5.0",
+      "expected": "^0.5.1",
       "ok": false,
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "~0.5.0",
+      "expected": "~0.5.1",
       "ok": false,
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "v0.5.0",
+      "expected": "v0.5.1",
       "ok": false,
       "reason": "invalid_pin_request"
     },
@@ -127,12 +127,12 @@
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "00.5.0",
+      "expected": "00.5.1",
       "ok": false,
       "reason": "invalid_pin_request"
     },
     {
-      "expected": "0.5.0 ",
+      "expected": "0.5.1 ",
       "ok": false,
       "reason": "invalid_pin_request"
     },
@@ -195,7 +195,7 @@
   ],
   "handshake": [
     {
-      "minVersion": "0.5.0",
+      "minVersion": "0.5.1",
       "negotiated": [
         "core.pipeline",
         "media.video"
@@ -234,7 +234,7 @@
       "required": []
     },
     {
-      "minVersion": "0.5.1",
+      "minVersion": "0.5.2",
       "negotiated": [],
       "ok": false,
       "reason": "engine_too_old",
@@ -311,7 +311,7 @@
       ]
     },
     {
-      "minVersion": "0.5.0",
+      "minVersion": "0.5.1",
       "negotiated": [
         "core.cache",
         "media.video"
@@ -338,7 +338,7 @@
       ]
     },
     {
-      "minVersion": "0.5.0",
+      "minVersion": "0.5.1",
       "negotiated": [],
       "ok": true,
       "optional": [
@@ -355,7 +355,7 @@
       ]
     },
     {
-      "minVersion": "0.5.0",
+      "minVersion": "0.5.1",
       "negotiated": [],
       "offending": "media.audio",
       "ok": false,
